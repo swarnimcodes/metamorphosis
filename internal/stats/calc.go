@@ -18,6 +18,8 @@ const (
 	DefaultWeeks = 53
 	// MaxWeeks is the longest window a client can get.
 	MaxWeeks = 104
+	// MaxBack is how many weeks back a window can be moved: a hundred years, which only keeps the date arithmetic sane.
+	MaxBack = 5200
 )
 
 // ClampWeeks bounds a requested window length to 1..MaxWeeks.
@@ -34,6 +36,22 @@ func date(t time.Time) time.Time {
 func MondayOf(d time.Time) time.Time {
 	d = date(d)
 	return d.AddDate(0, 0, -((int(d.Weekday()) + 6) % 7))
+}
+
+// ClampBack bounds how far a window is moved back, in weeks.
+func ClampBack(n int64) int {
+	return int(min(max(n, 0), MaxBack))
+}
+
+// WindowEnd is the last day of a window moved back weeks whole weeks: today when it is not moved, otherwise the
+// Sunday that many weeks before this week's. Stepping back by the window's own length therefore gives windows that
+// follow one another with no gap and no overlap.
+func WindowEnd(today time.Time, back int64) time.Time {
+	b := ClampBack(back)
+	if b == 0 {
+		return date(today)
+	}
+	return MondayOf(today).AddDate(0, 0, -7*b+6)
 }
 
 // WindowStart is the Monday of the first week of a window that ends in the week of today and covers weeks weeks

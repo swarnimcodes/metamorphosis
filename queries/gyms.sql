@@ -135,7 +135,34 @@ delete from user_gyms where gym_id = @gym_id;
 update gyms set deleted_at = now(), merged_into_id = @target_id where id = @id and deleted_at is null;
 
 -- name: ListGymChains :many
--- Chains already in the directory, most used first: the suggestions for the chain field.
-select chain::text as chain from gyms
- where chain is not null and deleted_at is null
- group by chain order by count(*) desc, chain limit @max_rows;
+-- Chain names, most used first: the suggestions for the chain field.
+select c.name from gym_chains c
+ order by (select count(*) from gyms g where g.chain = c.name and g.deleted_at is null) desc, c.name limit @max_rows;
+
+-- name: ListChainsWithCounts :many
+select c.id, c.name,
+       (select count(*) from gyms g where g.chain = c.name and g.deleted_at is null)::int as gyms
+  from gym_chains c order by lower(c.name);
+
+-- name: FindChain :one
+select id, name from gym_chains where lower(name) = lower(@name::text);
+
+-- name: InsertChain :one
+-- Nothing comes back when the chain exists already (in any capitalisation): look it up with FindChain.
+insert into gym_chains (name, created_by) values (@name, @created_by)
+on conflict (lower(name)) do nothing returning id, name;
+
+-- name: LockChain :one
+select id, name from gym_chains where id = @id for update;
+
+-- name: RenameChain :exec
+update gym_chains set name = @name where id = @id;
+
+-- name: MoveChainGyms :exec
+update gyms set chain = @to_name where chain = @from_name;
+
+-- name: DeleteChain :exec
+delete from gym_chains where id = @id;
+
+-- name: CountChainGyms :one
+select count(*)::int from gyms where chain = @name;

@@ -360,3 +360,27 @@ func TestRecordsOfNothing(t *testing.T) {
 		t.Errorf("%+v", z)
 	}
 }
+
+func TestWindowsMovedBackFollowOneAnotherExactly(t *testing.T) {
+	today := day("2026-11-30") // a Monday
+	if got := stats.WindowEnd(today, 0); !got.Equal(today) {
+		t.Errorf("not moved: %v", got)
+	}
+	for _, c := range []struct{ weeks, back int64 }{{1, 1}, {4, 4}, {13, 13}, {26, 26}, {52, 52}} {
+		end := stats.WindowEnd(today, c.back)
+		if end.Weekday() != time.Sunday {
+			t.Errorf("back %d ends on a %v", c.back, end.Weekday())
+		}
+		start := stats.WindowStart(end, c.weeks)
+		current := stats.WindowStart(today, c.weeks)
+		if !end.AddDate(0, 0, 1).Equal(current) {
+			t.Errorf("weeks %d: the earlier window ends %v, the current one starts %v", c.weeks, end, current)
+		}
+		if got := int(end.Sub(start).Hours()/24) + 1; got != int(c.weeks)*7 {
+			t.Errorf("weeks %d: %d days", c.weeks, got)
+		}
+	}
+	if stats.ClampBack(-4) != 0 || stats.ClampBack(1<<40) != stats.MaxBack {
+		t.Error("back is not clamped")
+	}
+}

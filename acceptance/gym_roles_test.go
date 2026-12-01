@@ -13,6 +13,15 @@ func roleUser(t *testing.T, prefix, role string) User {
 	return u
 }
 
+// newChain puts a chain on the list, as a moderator would, and returns its name.
+func newChain(t *testing.T) string {
+	t.Helper()
+	requireDB(t)
+	name := "Chn" + randLetters(10)
+	sql(t, "insert into gym_chains (name) values ('"+name+"')")
+	return name
+}
+
 func newGym(t *testing.T, u User, extra map[string]any) string {
 	t.Helper()
 	body := map[string]any{"name": "Role Gym " + randLetters(10), "city": "Cty" + randLetters(8)}
@@ -67,8 +76,9 @@ func TestVerifiedGymsAreEditedByStaffOnly(t *testing.T) {
 func TestHistoryNamesEditorsOnlyToStaffAndStaffRevert(t *testing.T) {
 	t.Parallel()
 	user, mod := newUser(t, "histuser"), roleUser(t, "histmod", "moderator")
-	id := newGym(t, user, map[string]any{"chain": "Old Chain"})
-	ok(t, patch(t, "/gyms/"+id, user.Token, map[string]any{"chain": "Vandal Chain", "area": "Vandal Area"}))
+	oldChain, vandalChain := newChain(t), newChain(t)
+	id := newGym(t, user, map[string]any{"chain": oldChain})
+	ok(t, patch(t, "/gyms/"+id, user.Token, map[string]any{"chain": vandalChain, "area": "Vandal Area"}))
 
 	forUser := ok(t, get(t, "/gyms/"+id+"/history", user.Token)).JSON.Idx(0)
 	null(t, "a user is not told who", forUser.Get("by"))
@@ -80,7 +90,7 @@ func TestHistoryNamesEditorsOnlyToStaffAndStaffRevert(t *testing.T) {
 
 	errBody(t, post(t, "/gyms/"+id+"/history/"+editID+"/revert", user.Token, map[string]any{}), 403, "only moderators can revert edits", "forbidden")
 	r := ok(t, post(t, "/gyms/"+id+"/history/"+editID+"/revert", mod.Token, map[string]any{}))
-	str(t, "chain restored", r.Get("chain"), "Old Chain")
+	str(t, "chain restored", r.Get("chain"), oldChain)
 	null(t, "area restored", r.Get("area"))
 
 	h := ok(t, get(t, "/gyms/"+id+"/history", mod.Token)).JSON

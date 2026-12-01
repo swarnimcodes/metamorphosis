@@ -84,7 +84,7 @@ func workoutFull(w workout.Workout) gen.Workout {
 func (a workoutsAPI) CreateWorkout(ctx context.Context, req gen.CreateWorkoutRequestObject) (gen.CreateWorkoutResponseObject, error) {
 	b := req.Body
 	w, err := a.svc.Create(ctx, userFrom(ctx), workout.CreateInput{
-		Title: b.Title, GymID: b.GymId, Notes: b.Notes, StartedAt: b.StartedAt, Timezone: b.Timezone,
+		Title: b.Title, GymID: b.GymId, Notes: b.Notes, StartedAt: b.StartedAt, EndedAt: b.EndedAt, Timezone: b.Timezone,
 	})
 	if err != nil {
 		return nil, err

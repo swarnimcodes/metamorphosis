@@ -274,7 +274,7 @@ func (a socialAPI) GetPersonConsistency(ctx context.Context, req gen.GetPersonCo
 	if req.Params.Weeks != nil {
 		weeks = *req.Params.Weeks
 	}
-	c, err := a.stats.Consistency(ctx, req.Id, weeks)
+	c, err := a.stats.Consistency(ctx, req.Id, weeks, intOr(req.Params.Back, 0))
 	if err != nil {
 		return nil, err
 	}

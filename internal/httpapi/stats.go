@@ -35,11 +35,18 @@ func (a statsAPI) GetStatsConsistency(ctx context.Context, req gen.GetStatsConsi
 	if req.Params.Weeks != nil {
 		weeks = *req.Params.Weeks
 	}
-	c, err := a.svc.Consistency(ctx, userFrom(ctx), weeks)
+	c, err := a.svc.Consistency(ctx, userFrom(ctx), weeks, intOr(req.Params.Back, 0))
 	if err != nil {
 		return nil, err
 	}
 	return gen.GetStatsConsistency200JSONResponse(consistencyOut(c)), nil
+}
+
+func intOr(v *int64, def int64) int64 {
+	if v == nil {
+		return def
+	}
+	return *v
 }
 
 // consistencyOut is a calendar as the API sends it: the caller's own, or a friend's.
@@ -53,7 +60,8 @@ func consistencyOut(c stats.Consistency) gen.ConsistencyResponse {
 		Totals: gen.ConsistencyTotals{
 			Workouts: c.Totals.Workouts, ActiveDays: c.Totals.ActiveDays, Sets: c.Totals.Sets, VolumeKg: statsNum(c.Totals.Volume),
 		},
-		Streak: gen.ConsistencyStreak{CurrentWeeks: int64(c.CurrentWeeks), LongestWeeks: int64(c.LongestWeeks)},
+		Streak:   gen.ConsistencyStreak{CurrentWeeks: int64(c.CurrentWeeks), LongestWeeks: int64(c.LongestWeeks)},
+		FirstDay: firstDay(c.FirstDay),
 	}
 }
 
@@ -110,4 +118,12 @@ func (a statsAPI) GetStatsExerciseProgress(ctx context.Context, req gen.GetStats
 			BestDurationS: statsCountRecord(r.BestDurationS), BestDistanceM: statsNumRecord(r.BestDistanceM),
 		},
 	}, nil
+}
+
+func firstDay(d *time.Time) *types.Date {
+	if d == nil {
+		return nil
+	}
+	v := statsDay(*d)
+	return &v
 }

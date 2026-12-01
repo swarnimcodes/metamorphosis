@@ -29,13 +29,14 @@ func TestGymCreateEchoesFieldsAndTrims(t *testing.T) {
 	u := newUser(t, "gymmaker")
 	tok := randLetters(10)
 	city := "Cty" + randLetters(8)
+	chain := newChain(t)
 	g := created(t, createGym(t, u.Token, map[string]any{
-		"name": "  Plain Gym " + tok + "  ", "chain": " Chainy ", "area": "  Ar" + tok + " ", "address": " 1 Main St ",
+		"name": "  Plain Gym " + tok + "  ", "chain": " " + strings.ToLower(chain) + " ", "area": "  Ar" + tok + " ", "address": " 1 Main St ",
 		"city": "  " + city + "  ",
 	}))
 	assertGymShape(t, g.JSON)
 	str(t, "name trimmed", g.Get("name"), "Plain Gym "+tok)
-	str(t, "chain trimmed", g.Get("chain"), "Chainy")
+	str(t, "chain trimmed and spelled as listed", g.Get("chain"), chain)
 	str(t, "area trimmed", g.Get("area"), "Ar"+tok)
 	str(t, "address trimmed", g.Get("address"), "1 Main St")
 	str(t, "city trimmed", g.Get("city"), city)
@@ -359,6 +360,7 @@ func TestGymEditDetailAndHistory(t *testing.T) {
 	t.Parallel()
 	a, b := newUser(t, "gymeditor"), newUser(t, "gymviewer")
 	city := "Cty" + randLetters(8)
+	chain := newChain(t)
 	g := created(t, createGym(t, a.Token, map[string]any{
 		"name": "Edit Gym " + randLetters(10), "city": city, "state": "Maharashtra", "country_code": "in",
 	}))
@@ -368,15 +370,15 @@ func TestGymEditDetailAndHistory(t *testing.T) {
 	id := g.Get("id").Str()
 
 	// Anyone may edit an unverified gym, and only what was sent changes.
-	e := ok(t, patch(t, "/gyms/"+id, b.Token, map[string]any{"city": city + " City", "chain": "Chainy", "state": ""}))
+	e := ok(t, patch(t, "/gyms/"+id, b.Token, map[string]any{"city": city + " City", "chain": chain, "state": ""}))
 	assertGymShape(t, e.JSON)
 	str(t, "city changed", e.Get("city"), city+" City")
-	str(t, "chain set", e.Get("chain"), "Chainy")
+	str(t, "chain set", e.Get("chain"), chain)
 	null(t, "state cleared", e.Get("state"))
 	str(t, "country untouched", e.Get("country_code"), "IN")
 
 	// A change that alters nothing is not recorded.
-	ok(t, patch(t, "/gyms/"+id, b.Token, map[string]any{"chain": "Chainy"}))
+	ok(t, patch(t, "/gyms/"+id, b.Token, map[string]any{"chain": chain}))
 
 	h := ok(t, get(t, "/gyms/"+id+"/history", a.Token)).JSON
 	eq(t, "one recorded edit", h.Len(), 1)
@@ -415,7 +417,7 @@ func TestGymEditDetailAndHistory(t *testing.T) {
 func TestGymChainsListsUsedChains(t *testing.T) {
 	t.Parallel()
 	u := newUser(t, "chainlister")
-	chain := "Chn" + randLetters(10)
+	chain := newChain(t)
 	for i := 0; i < 2; i++ {
 		created(t, createGym(t, u.Token, map[string]any{"name": "Chain Gym " + randLetters(10), "chain": chain, "force": true}))
 	}

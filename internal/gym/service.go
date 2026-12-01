@@ -62,6 +62,14 @@ type Store interface {
 	MarkGymMerged(ctx context.Context, arg db.MarkGymMergedParams) error
 	ListGymEdits(ctx context.Context, arg db.ListGymEditsParams) ([]db.ListGymEditsRow, error)
 	ListGymChains(ctx context.Context, maxRows int32) ([]string, error)
+	ListChainsWithCounts(ctx context.Context) ([]db.ListChainsWithCountsRow, error)
+	FindChain(ctx context.Context, name string) (db.FindChainRow, error)
+	InsertChain(ctx context.Context, arg db.InsertChainParams) (db.InsertChainRow, error)
+	LockChain(ctx context.Context, id uuid.UUID) (db.LockChainRow, error)
+	RenameChain(ctx context.Context, arg db.RenameChainParams) error
+	MoveChainGyms(ctx context.Context, arg db.MoveChainGymsParams) error
+	DeleteChain(ctx context.Context, id uuid.UUID) error
+	CountChainGyms(ctx context.Context, name *string) (int32, error)
 }
 
 var _ Store = (*db.Queries)(nil)
@@ -142,6 +150,13 @@ func (s *Service) Create(ctx context.Context, user uuid.UUID, in NewGym) (Gym, e
 		State: clean(in.State), CountryCode: clean(in.CountryCode), MapsURL: clean(in.MapsURL),
 	})
 	if err != nil {
+		return Gym{}, err
+	}
+	who, err := role(ctx, s.store, user)
+	if err != nil {
+		return Gym{}, err
+	}
+	if f.Chain, err = resolveChain(ctx, s.store, user, who, nil, f.Chain); err != nil {
 		return Gym{}, err
 	}
 	chain, area, address, city := f.Chain, f.Area, f.Address, f.City
@@ -443,6 +458,9 @@ func (s *Service) Update(ctx context.Context, user, id uuid.UUID, p Patch) (Gym,
 		if next, err = validateFields(next); err != nil {
 			return err
 		}
+		if next.Chain, err = resolveChain(ctx, st, user, who, old.Chain, next.Chain); err != nil {
+			return err
+		}
 
 		changes := map[string]Change{}
 		for _, name := range []string{"name", "chain", "area", "address", "city", "state", "country_code", "maps_url"} {
@@ -626,6 +644,9 @@ func (s *Service) Revert(ctx context.Context, user, gymID, editID uuid.UUID) (Gy
 		if next, err = validateFields(next); err != nil {
 			return err
 		}
+		if next.Chain, err = resolveChain(ctx, st, user, who, old.Chain, next.Chain); err != nil {
+			return err
+		}
 		if err := save(ctx, st, gymID, next); err != nil {
 			return err
 		}
@@ -681,16 +702,4 @@ func (s *Service) History(ctx context.Context, user, id uuid.UUID) ([]Edit, erro
 		out = append(out, e)
 	}
 	return out, nil
-}
-
-// maxChains is how many chain suggestions are offered.
-const maxChains = 100
-
-// Chains lists the chain names in the directory, most used first.
-func (s *Service) Chains(ctx context.Context) ([]string, error) {
-	out, err := s.store.ListGymChains(ctx, maxChains)
-	if out == nil {
-		out = []string{}
-	}
-	return out, err
 }

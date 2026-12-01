@@ -12,6 +12,17 @@ import (
 	"github.com/google/uuid"
 )
 
+const countChainGyms = `-- name: CountChainGyms :one
+select count(*)::int from gyms where chain = $1
+`
+
+func (q *Queries) CountChainGyms(ctx context.Context, name *string) (int32, error) {
+	row := q.db.QueryRow(ctx, countChainGyms, name)
+	var column_1 int32
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
 const countRecentGymEdits = `-- name: CountRecentGymEdits :one
 select count(*)::int4 from gym_edits
  where user_id = $1 and kind in ('edit', 'revert') and created_at > $2
@@ -30,6 +41,15 @@ func (q *Queries) CountRecentGymEdits(ctx context.Context, arg CountRecentGymEdi
 	return column_1, err
 }
 
+const deleteChain = `-- name: DeleteChain :exec
+delete from gym_chains where id = $1
+`
+
+func (q *Queries) DeleteChain(ctx context.Context, id uuid.UUID) error {
+	_, err := q.db.Exec(ctx, deleteChain, id)
+	return err
+}
+
 const dropUserGyms = `-- name: DropUserGyms :exec
 delete from user_gyms where gym_id = $1
 `
@@ -37,6 +57,22 @@ delete from user_gyms where gym_id = $1
 func (q *Queries) DropUserGyms(ctx context.Context, gymID uuid.UUID) error {
 	_, err := q.db.Exec(ctx, dropUserGyms, gymID)
 	return err
+}
+
+const findChain = `-- name: FindChain :one
+select id, name from gym_chains where lower(name) = lower($1::text)
+`
+
+type FindChainRow struct {
+	ID   uuid.UUID `json:"id"`
+	Name string    `json:"name"`
+}
+
+func (q *Queries) FindChain(ctx context.Context, name string) (FindChainRow, error) {
+	row := q.db.QueryRow(ctx, findChain, name)
+	var i FindChainRow
+	err := row.Scan(&i.ID, &i.Name)
+	return i, err
 }
 
 const getGym = `-- name: GetGym :one
@@ -137,6 +173,29 @@ func (q *Queries) GymUserRole(ctx context.Context, id uuid.UUID) (UserRole, erro
 	return role, err
 }
 
+const insertChain = `-- name: InsertChain :one
+insert into gym_chains (name, created_by) values ($1, $2)
+on conflict (lower(name)) do nothing returning id, name
+`
+
+type InsertChainParams struct {
+	Name      string        `json:"name"`
+	CreatedBy uuid.NullUUID `json:"created_by"`
+}
+
+type InsertChainRow struct {
+	ID   uuid.UUID `json:"id"`
+	Name string    `json:"name"`
+}
+
+// Nothing comes back when the chain exists already (in any capitalisation): look it up with FindChain.
+func (q *Queries) InsertChain(ctx context.Context, arg InsertChainParams) (InsertChainRow, error) {
+	row := q.db.QueryRow(ctx, insertChain, arg.Name, arg.CreatedBy)
+	var i InsertChainRow
+	err := row.Scan(&i.ID, &i.Name)
+	return i, err
+}
+
 const insertGym = `-- name: InsertGym :one
 insert into gyms (name, chain, area, address, city, state, country_code, maps_url, created_by)
 values ($1, $2, $3, $4, $5, $6, $7, $8, $9)
@@ -224,13 +283,44 @@ func (q *Queries) InsertGymEdit(ctx context.Context, arg InsertGymEditParams) er
 	return err
 }
 
-const listGymChains = `-- name: ListGymChains :many
-select chain::text as chain from gyms
- where chain is not null and deleted_at is null
- group by chain order by count(*) desc, chain limit $1
+const listChainsWithCounts = `-- name: ListChainsWithCounts :many
+select c.id, c.name,
+       (select count(*) from gyms g where g.chain = c.name and g.deleted_at is null)::int as gyms
+  from gym_chains c order by lower(c.name)
 `
 
-// Chains already in the directory, most used first: the suggestions for the chain field.
+type ListChainsWithCountsRow struct {
+	ID   uuid.UUID `json:"id"`
+	Name string    `json:"name"`
+	Gyms int32     `json:"gyms"`
+}
+
+func (q *Queries) ListChainsWithCounts(ctx context.Context) ([]ListChainsWithCountsRow, error) {
+	rows, err := q.db.Query(ctx, listChainsWithCounts)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListChainsWithCountsRow
+	for rows.Next() {
+		var i ListChainsWithCountsRow
+		if err := rows.Scan(&i.ID, &i.Name, &i.Gyms); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listGymChains = `-- name: ListGymChains :many
+select c.name from gym_chains c
+ order by (select count(*) from gyms g where g.chain = c.name and g.deleted_at is null) desc, c.name limit $1
+`
+
+// Chain names, most used first: the suggestions for the chain field.
 func (q *Queries) ListGymChains(ctx context.Context, maxRows int32) ([]string, error) {
 	rows, err := q.db.Query(ctx, listGymChains, maxRows)
 	if err != nil {
@@ -239,11 +329,11 @@ func (q *Queries) ListGymChains(ctx context.Context, maxRows int32) ([]string, e
 	defer rows.Close()
 	var items []string
 	for rows.Next() {
-		var chain string
-		if err := rows.Scan(&chain); err != nil {
+		var name string
+		if err := rows.Scan(&name); err != nil {
 			return nil, err
 		}
-		items = append(items, chain)
+		items = append(items, name)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
@@ -373,6 +463,22 @@ func (q *Queries) ListGyms(ctx context.Context, arg ListGymsParams) ([]ListGymsR
 	return items, nil
 }
 
+const lockChain = `-- name: LockChain :one
+select id, name from gym_chains where id = $1 for update
+`
+
+type LockChainRow struct {
+	ID   uuid.UUID `json:"id"`
+	Name string    `json:"name"`
+}
+
+func (q *Queries) LockChain(ctx context.Context, id uuid.UUID) (LockChainRow, error) {
+	row := q.db.QueryRow(ctx, lockChain, id)
+	var i LockChainRow
+	err := row.Scan(&i.ID, &i.Name)
+	return i, err
+}
+
 const lockGym = `-- name: LockGym :one
 select id, name, chain, area, address, city, lat, lng, maps_url, verified, country_code, state
   from gyms where id = $1 and deleted_at is null for update
@@ -427,6 +533,20 @@ func (q *Queries) MarkGymMerged(ctx context.Context, arg MarkGymMergedParams) er
 	return err
 }
 
+const moveChainGyms = `-- name: MoveChainGyms :exec
+update gyms set chain = $1 where chain = $2
+`
+
+type MoveChainGymsParams struct {
+	ToName   *string `json:"to_name"`
+	FromName *string `json:"from_name"`
+}
+
+func (q *Queries) MoveChainGyms(ctx context.Context, arg MoveChainGymsParams) error {
+	_, err := q.db.Exec(ctx, moveChainGyms, arg.ToName, arg.FromName)
+	return err
+}
+
 const moveGymWorkouts = `-- name: MoveGymWorkouts :execrows
 update workouts set gym_id = $1 where gym_id = $2
 `
@@ -458,6 +578,20 @@ type MoveUserGymsParams struct {
 // Saved gyms follow the merge. A user's default is not carried over: they may already have another one.
 func (q *Queries) MoveUserGyms(ctx context.Context, arg MoveUserGymsParams) error {
 	_, err := q.db.Exec(ctx, moveUserGyms, arg.TargetID, arg.SourceID)
+	return err
+}
+
+const renameChain = `-- name: RenameChain :exec
+update gym_chains set name = $1 where id = $2
+`
+
+type RenameChainParams struct {
+	Name string    `json:"name"`
+	ID   uuid.UUID `json:"id"`
+}
+
+func (q *Queries) RenameChain(ctx context.Context, arg RenameChainParams) error {
+	_, err := q.db.Exec(ctx, renameChain, arg.Name, arg.ID)
 	return err
 }
 

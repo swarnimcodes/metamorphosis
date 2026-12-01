@@ -327,7 +327,7 @@ func TestFriendsSeeEachOthersActivityCalendar(t *testing.T) {
 
 	befriend(t, owner, friend)
 	c := ok(t, get(t, "/people/"+owner.ID+"/consistency", friend.Token))
-	eq(t, "calendar field count", c.JSON.Len(), 6)
+	eq(t, "calendar field count", c.JSON.Len(), 7)
 	num(t, "one workout in the totals", c.Get("totals").Get("workouts"), 1)
 	num(t, "one active day", c.Get("totals").Get("active_days"), 1)
 	isTrue(t, "a day with a workout", c.Get("days").Len() >= 1)
@@ -344,4 +344,17 @@ func TestFriendsSeeEachOthersActivityCalendar(t *testing.T) {
 
 	ok(t, del(t, "/people/"+owner.ID+"/friendship", friend.Token))
 	status(t, get(t, "/people/"+owner.ID+"/consistency", friend.Token), 404)
+}
+
+func TestFriendsCanPageBackThroughEachOthersActivity(t *testing.T) {
+	t.Parallel()
+	owner, friend := newUser(t, "pageowner"), newUser(t, "pagefriend")
+	bench := exerciseBySlug(t, owner.Token, "bench-press")
+	logWorkout(t, owner.Token, at(daysAgo(20), 9, 0), entry{exercise: bench, sets: []map[string]any{kg(40, 8)}})
+	befriend(t, owner, friend)
+	now := ok(t, get(t, "/people/"+owner.ID+"/consistency?weeks=2&back=0", friend.Token))
+	earlier := ok(t, get(t, "/people/"+owner.ID+"/consistency?weeks=2&back=2", friend.Token))
+	num(t, "nothing in the last two weeks", now.Get("totals").Get("workouts"), 0)
+	str(t, "the first day is known either way", earlier.Get("first_day"), ymd(daysAgo(20)))
+	status(t, get(t, "/people/"+owner.ID+"/consistency?back=2", newUser(t, "pagestranger").Token), 404)
 }

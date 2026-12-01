@@ -132,3 +132,40 @@ func (a gymsAPI) RevertGymEdit(ctx context.Context, req gen.RevertGymEditRequest
 	}
 	return gen.RevertGymEdit200JSONResponse(gymOut(g)), nil
 }
+
+func chainOut(c gym.Chain) gen.GymChain { return gen.GymChain{Id: c.ID, Name: c.Name, Gyms: c.Gyms} }
+
+func (a gymsAPI) ListChainList(ctx context.Context, _ gen.ListChainListRequestObject) (gen.ListChainListResponseObject, error) {
+	list, err := a.gyms.ChainList(ctx)
+	if err != nil {
+		return nil, err
+	}
+	out := make(gen.ListChainList200JSONResponse, 0, len(list))
+	for _, c := range list {
+		out = append(out, chainOut(c))
+	}
+	return out, nil
+}
+
+func (a gymsAPI) CreateGymChain(ctx context.Context, req gen.CreateGymChainRequestObject) (gen.CreateGymChainResponseObject, error) {
+	c, err := a.gyms.CreateChain(ctx, userFrom(ctx), req.Body.Name)
+	if err != nil {
+		return nil, err
+	}
+	return gen.CreateGymChain201JSONResponse(chainOut(c)), nil
+}
+
+func (a gymsAPI) RenameGymChain(ctx context.Context, req gen.RenameGymChainRequestObject) (gen.RenameGymChainResponseObject, error) {
+	c, err := a.gyms.RenameChain(ctx, userFrom(ctx), req.Id, req.Body.Name)
+	if err != nil {
+		return nil, err
+	}
+	return gen.RenameGymChain200JSONResponse(chainOut(c)), nil
+}
+
+func (a gymsAPI) DeleteGymChain(ctx context.Context, req gen.DeleteGymChainRequestObject) (gen.DeleteGymChainResponseObject, error) {
+	if err := a.gyms.DeleteChain(ctx, userFrom(ctx), req.Id); err != nil {
+		return nil, err
+	}
+	return gen.DeleteGymChain204Response{}, nil
+}

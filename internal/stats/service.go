@@ -52,11 +52,14 @@ type Consistency struct {
 	Totals       Totals
 	CurrentWeeks int
 	LongestWeeks int
+	// FirstDay is the earliest day with a workout over all history (nil if none): how far back it is worth going.
+	FirstDay *time.Time
 }
 
 // Consistency builds the calendar. weeks is clamped to 1..MaxWeeks; the window starts on a Monday and ends today
-// in the account's zone.
-func (s *Service) Consistency(ctx context.Context, user uuid.UUID, weeks int64) (Consistency, error) {
+// in the account's zone, or, with back > 0, on the Sunday back weeks before this week's (see WindowEnd). Streaks
+// and FirstDay are over all history either way.
+func (s *Service) Consistency(ctx context.Context, user uuid.UUID, weeks, back int64) (Consistency, error) {
 	tz, err := s.timezone(ctx, user)
 	if err != nil {
 		return Consistency{}, err
@@ -65,8 +68,9 @@ func (s *Service) Consistency(ctx context.Context, user uuid.UUID, weeks int64) 
 	if err != nil {
 		return Consistency{}, err
 	}
-	from := WindowStart(today, weeks)
-	rows, err := s.store.StatsWorkoutsInWindow(ctx, db.StatsWorkoutsInWindowParams{UserID: user, Tz: tz, FromDay: from, ToDay: today})
+	to := WindowEnd(today, back)
+	from := WindowStart(to, weeks)
+	rows, err := s.store.StatsWorkoutsInWindow(ctx, db.StatsWorkoutsInWindowParams{UserID: user, Tz: tz, FromDay: from, ToDay: to})
 	if err != nil {
 		return Consistency{}, err
 	}
@@ -82,7 +86,12 @@ func (s *Service) Consistency(ctx context.Context, user uuid.UUID, weeks int64) 
 		return Consistency{}, err
 	}
 	cur, longest := Streaks(all, today)
-	return Consistency{Timezone: tz, From: from, To: date(today), Days: days, Totals: totals, CurrentWeeks: cur, LongestWeeks: longest}, nil
+	var first *time.Time
+	if len(all) > 0 {
+		f := date(all[0])
+		first = &f
+	}
+	return Consistency{Timezone: tz, From: from, To: to, Days: days, Totals: totals, CurrentWeeks: cur, LongestWeeks: longest, FirstDay: first}, nil
 }
 
 // LoggedExercise is an exercise (under its canonical id) the user has done, split by variant.

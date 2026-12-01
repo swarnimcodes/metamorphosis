@@ -344,12 +344,15 @@ type ConsistencyResponse struct {
 	// Days Only days with a workout
 	Days []ConsistencyDay `json:"days"`
 
+	// FirstDay The earliest day with a workout over all history; null if there is none.
+	FirstDay *openapi_types.Date `json:"first_day"`
+
 	// From Monday of the first week shown.
 	From     openapi_types.Date `json:"from"`
 	Streak   ConsistencyStreak  `json:"streak"`
 	Timezone string             `json:"timezone"`
 
-	// To Today in the account's zone (inclusive).
+	// To The last day shown (inclusive): today, or the Sunday ending a window moved back.
 	To     openapi_types.Date `json:"to"`
 	Totals ConsistencyTotals  `json:"totals"`
 }
@@ -472,6 +475,19 @@ type GymAbilities struct {
 	Merge  bool `json:"merge"`
 	Revert bool `json:"revert"`
 	Verify bool `json:"verify"`
+}
+
+// GymChain defines model for GymChain.
+type GymChain struct {
+	// Gyms How many gyms have this chain.
+	Gyms int32              `json:"gyms"`
+	Id   openapi_types.UUID `json:"id"`
+	Name string             `json:"name"`
+}
+
+// GymChainName defines model for GymChainName.
+type GymChainName struct {
+	Name string `json:"name"`
 }
 
 // GymChange defines model for GymChange.
@@ -828,9 +844,13 @@ type Workout struct {
 
 // WorkoutCreate defines model for WorkoutCreate.
 type WorkoutCreate struct {
-	GymId     *openapi_types.UUID `json:"gym_id,omitempty"`
-	Notes     *string             `json:"notes,omitempty"`
-	StartedAt *time.Time          `json:"started_at,omitempty"`
+	// EndedAt Logs a workout that is already over, e.g. one forgotten earlier. Not before `started_at`, not in the future.
+	EndedAt *time.Time          `json:"ended_at,omitempty"`
+	GymId   *openapi_types.UUID `json:"gym_id,omitempty"`
+	Notes   *string             `json:"notes,omitempty"`
+
+	// StartedAt Defaults to now. Not in the future.
+	StartedAt *time.Time `json:"started_at,omitempty"`
 
 	// Timezone An IANA zone the database knows.
 	Timezone *string `json:"timezone,omitempty"`
@@ -961,11 +981,14 @@ type WorkoutTag struct {
 
 // WorkoutUpdate defines model for WorkoutUpdate.
 type WorkoutUpdate struct {
-	EndedAt   *time.Time          `json:"ended_at,omitempty"`
-	GymId     *openapi_types.UUID `json:"gym_id,omitempty"`
-	Notes     *string             `json:"notes,omitempty"`
-	StartedAt *time.Time          `json:"started_at,omitempty"`
-	Title     *string             `json:"title,omitempty"`
+	// EndedAt Not before the workout's start
+	EndedAt *time.Time          `json:"ended_at,omitempty"`
+	GymId   *openapi_types.UUID `json:"gym_id,omitempty"`
+	Notes   *string             `json:"notes,omitempty"`
+
+	// StartedAt Not in the future
+	StartedAt *time.Time `json:"started_at,omitempty"`
+	Title     *string    `json:"title,omitempty"`
 }
 
 // BadRequest defines model for BadRequest.
@@ -1063,6 +1086,7 @@ type SearchPeopleParams struct {
 // GetPersonConsistencyParams defines parameters for GetPersonConsistency.
 type GetPersonConsistencyParams struct {
 	Weeks *int64 `form:"weeks,omitempty" json:"weeks,omitempty"`
+	Back  *int64 `form:"back,omitempty" json:"back,omitempty"`
 }
 
 // RemoveFriendshipParams defines parameters for RemoveFriendship.
@@ -1087,6 +1111,7 @@ type ListReportsParamsStatus string
 // GetStatsConsistencyParams defines parameters for GetStatsConsistency.
 type GetStatsConsistencyParams struct {
 	Weeks *int64 `form:"weeks,omitempty" json:"weeks,omitempty"`
+	Back  *int64 `form:"back,omitempty" json:"back,omitempty"`
 }
 
 // GetStatsExerciseProgressParams defines parameters for GetStatsExerciseProgress.
@@ -1120,6 +1145,12 @@ type RefreshSessionJSONRequestBody = AuthRefreshRequest
 
 // SetBodyWeightJSONRequestBody defines body for SetBodyWeight for application/json ContentType.
 type SetBodyWeightJSONRequestBody SetBodyWeightJSONBody
+
+// CreateGymChainJSONRequestBody defines body for CreateGymChain for application/json ContentType.
+type CreateGymChainJSONRequestBody = GymChainName
+
+// RenameGymChainJSONRequestBody defines body for RenameGymChain for application/json ContentType.
+type RenameGymChainJSONRequestBody = GymChainName
 
 // CreateGymJSONRequestBody defines body for CreateGym for application/json ContentType.
 type CreateGymJSONRequestBody = GymCreate
@@ -1272,13 +1303,25 @@ type ServerInterface interface {
 	// ListFriendRequests Requests waiting for you and the ones you sent.
 	// (GET /friends/requests)
 	ListFriendRequests(w http.ResponseWriter, r *http.Request)
+	// ListChainList The chain list with how many gyms use each, A to Z.
+	// (GET /gym-chains)
+	ListChainList(w http.ResponseWriter, r *http.Request)
+	// CreateGymChain Adds a chain to the list (moderators and admins).
+	// (POST /gym-chains)
+	CreateGymChain(w http.ResponseWriter, r *http.Request)
+	// DeleteGymChain Removes a chain no gym uses (moderators and admins).
+	// (DELETE /gym-chains/{id})
+	DeleteGymChain(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
+	// RenameGymChain Renames a chain on the list and on every gym that has it (moderators and admins).
+	// (PATCH /gym-chains/{id})
+	RenameGymChain(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
 	// SearchGyms Search the shared gym directory.
 	// (GET /gyms)
 	SearchGyms(w http.ResponseWriter, r *http.Request, params SearchGymsParams)
 	// CreateGym Adds a gym to the shared directory.
 	// (POST /gyms)
 	CreateGym(w http.ResponseWriter, r *http.Request)
-	// ListGymChains Chain names already in the directory, most used first (at most 100), for suggestions.
+	// ListGymChains The chain names a gym may have, most used first, for the gym forms.
 	// (GET /gyms/chains)
 	ListGymChains(w http.ResponseWriter, r *http.Request)
 	// DeleteGym Deletes a gym (admins only).
@@ -1508,6 +1551,30 @@ func (_ Unimplemented) ListFriendRequests(w http.ResponseWriter, r *http.Request
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
+// ListChainList The chain list with how many gyms use each, A to Z.
+// (GET /gym-chains)
+func (_ Unimplemented) ListChainList(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// CreateGymChain Adds a chain to the list (moderators and admins).
+// (POST /gym-chains)
+func (_ Unimplemented) CreateGymChain(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// DeleteGymChain Removes a chain no gym uses (moderators and admins).
+// (DELETE /gym-chains/{id})
+func (_ Unimplemented) DeleteGymChain(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// RenameGymChain Renames a chain on the list and on every gym that has it (moderators and admins).
+// (PATCH /gym-chains/{id})
+func (_ Unimplemented) RenameGymChain(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
 // SearchGyms Search the shared gym directory.
 // (GET /gyms)
 func (_ Unimplemented) SearchGyms(w http.ResponseWriter, r *http.Request, params SearchGymsParams) {
@@ -1520,7 +1587,7 @@ func (_ Unimplemented) CreateGym(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
-// ListGymChains Chain names already in the directory, most used first (at most 100), for suggestions.
+// ListGymChains The chain names a gym may have, most used first, for the gym forms.
 // (GET /gyms/chains)
 func (_ Unimplemented) ListGymChains(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNotImplemented)
@@ -2293,6 +2360,86 @@ func (siw *ServerInterfaceWrapper) ListFriendRequests(w http.ResponseWriter, r *
 	handler.ServeHTTP(w, r)
 }
 
+// ListChainList operation middleware
+func (siw *ServerInterfaceWrapper) ListChainList(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListChainList(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// CreateGymChain operation middleware
+func (siw *ServerInterfaceWrapper) CreateGymChain(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.CreateGymChain(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// DeleteGymChain operation middleware
+func (siw *ServerInterfaceWrapper) DeleteGymChain(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", chi.URLParam(r, "id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.DeleteGymChain(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// RenameGymChain operation middleware
+func (siw *ServerInterfaceWrapper) RenameGymChain(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", chi.URLParam(r, "id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.RenameGymChain(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // SearchGyms operation middleware
 func (siw *ServerInterfaceWrapper) SearchGyms(w http.ResponseWriter, r *http.Request) {
 
@@ -2829,6 +2976,19 @@ func (siw *ServerInterfaceWrapper) GetPersonConsistency(w http.ResponseWriter, r
 		return
 	}
 
+	// ------------- Optional query parameter "back" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "back", r.URL.Query(), &params.Back, runtime.BindQueryParameterOptions{Type: "integer", Format: "int64"})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "back"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "back", Err: err})
+		}
+		return
+	}
+
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.GetPersonConsistency(w, r, id, params)
 	}))
@@ -3211,6 +3371,19 @@ func (siw *ServerInterfaceWrapper) GetStatsConsistency(w http.ResponseWriter, r 
 			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "weeks"})
 		} else {
 			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "weeks", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "back" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "back", r.URL.Query(), &params.Back, runtime.BindQueryParameterOptions{Type: "integer", Format: "int64"})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "back"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "back", Err: err})
 		}
 		return
 	}
@@ -3718,6 +3891,18 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 	})
 	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/gyms/chains", wrapper.ListGymChains)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/gym-chains", wrapper.ListChainList)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/gym-chains", wrapper.CreateGymChain)
+	})
+	r.Group(func(r chi.Router) {
+		r.Delete(options.BaseURL+"/gym-chains/{id}", wrapper.DeleteGymChain)
+	})
+	r.Group(func(r chi.Router) {
+		r.Patch(options.BaseURL+"/gym-chains/{id}", wrapper.RenameGymChain)
 	})
 	r.Group(func(r chi.Router) {
 		r.Delete(options.BaseURL+"/gyms/{id}", wrapper.DeleteGym)
@@ -4691,6 +4876,284 @@ func (response ListFriendRequests401JSONResponse) VisitListFriendRequestsRespons
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListChainListRequestObject struct {
+}
+
+type ListChainListResponseObject interface {
+	VisitListChainListResponse(w http.ResponseWriter) error
+}
+
+type ListChainList200JSONResponse []GymChain
+
+func (response ListChainList200JSONResponse) VisitListChainListResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListChainList401JSONResponse struct{ UnauthorizedJSONResponse }
+
+func (response ListChainList401JSONResponse) VisitListChainListResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateGymChainRequestObject struct {
+	Body *CreateGymChainJSONRequestBody
+}
+
+type CreateGymChainResponseObject interface {
+	VisitCreateGymChainResponse(w http.ResponseWriter) error
+}
+
+type CreateGymChain201JSONResponse GymChain
+
+func (response CreateGymChain201JSONResponse) VisitCreateGymChainResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(201)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateGymChain400JSONResponse struct{ BadRequestJSONResponse }
+
+func (response CreateGymChain400JSONResponse) VisitCreateGymChainResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateGymChain401JSONResponse struct{ UnauthorizedJSONResponse }
+
+func (response CreateGymChain401JSONResponse) VisitCreateGymChainResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateGymChain403JSONResponse struct{ ForbiddenJSONResponse }
+
+func (response CreateGymChain403JSONResponse) VisitCreateGymChainResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateGymChain409JSONResponse Error
+
+func (response CreateGymChain409JSONResponse) VisitCreateGymChainResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteGymChainRequestObject struct {
+	Id openapi_types.UUID `json:"id"`
+}
+
+type DeleteGymChainResponseObject interface {
+	VisitDeleteGymChainResponse(w http.ResponseWriter) error
+}
+
+type DeleteGymChain204Response struct {
+}
+
+func (response DeleteGymChain204Response) VisitDeleteGymChainResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type DeleteGymChain400JSONResponse struct{ BadRequestJSONResponse }
+
+func (response DeleteGymChain400JSONResponse) VisitDeleteGymChainResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteGymChain401JSONResponse struct{ UnauthorizedJSONResponse }
+
+func (response DeleteGymChain401JSONResponse) VisitDeleteGymChainResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteGymChain403JSONResponse struct{ ForbiddenJSONResponse }
+
+func (response DeleteGymChain403JSONResponse) VisitDeleteGymChainResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteGymChain404JSONResponse struct{ NotFoundJSONResponse }
+
+func (response DeleteGymChain404JSONResponse) VisitDeleteGymChainResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteGymChain409JSONResponse Error
+
+func (response DeleteGymChain409JSONResponse) VisitDeleteGymChainResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RenameGymChainRequestObject struct {
+	Id   openapi_types.UUID `json:"id"`
+	Body *RenameGymChainJSONRequestBody
+}
+
+type RenameGymChainResponseObject interface {
+	VisitRenameGymChainResponse(w http.ResponseWriter) error
+}
+
+type RenameGymChain200JSONResponse GymChain
+
+func (response RenameGymChain200JSONResponse) VisitRenameGymChainResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RenameGymChain400JSONResponse struct{ BadRequestJSONResponse }
+
+func (response RenameGymChain400JSONResponse) VisitRenameGymChainResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RenameGymChain401JSONResponse struct{ UnauthorizedJSONResponse }
+
+func (response RenameGymChain401JSONResponse) VisitRenameGymChainResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RenameGymChain403JSONResponse struct{ ForbiddenJSONResponse }
+
+func (response RenameGymChain403JSONResponse) VisitRenameGymChainResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RenameGymChain404JSONResponse struct{ NotFoundJSONResponse }
+
+func (response RenameGymChain404JSONResponse) VisitRenameGymChainResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -7583,13 +8046,25 @@ type StrictServerInterface interface {
 	// ListFriendRequests Requests waiting for you and the ones you sent.
 	// (GET /friends/requests)
 	ListFriendRequests(ctx context.Context, request ListFriendRequestsRequestObject) (ListFriendRequestsResponseObject, error)
+	// ListChainList The chain list with how many gyms use each, A to Z.
+	// (GET /gym-chains)
+	ListChainList(ctx context.Context, request ListChainListRequestObject) (ListChainListResponseObject, error)
+	// CreateGymChain Adds a chain to the list (moderators and admins).
+	// (POST /gym-chains)
+	CreateGymChain(ctx context.Context, request CreateGymChainRequestObject) (CreateGymChainResponseObject, error)
+	// DeleteGymChain Removes a chain no gym uses (moderators and admins).
+	// (DELETE /gym-chains/{id})
+	DeleteGymChain(ctx context.Context, request DeleteGymChainRequestObject) (DeleteGymChainResponseObject, error)
+	// RenameGymChain Renames a chain on the list and on every gym that has it (moderators and admins).
+	// (PATCH /gym-chains/{id})
+	RenameGymChain(ctx context.Context, request RenameGymChainRequestObject) (RenameGymChainResponseObject, error)
 	// SearchGyms Search the shared gym directory.
 	// (GET /gyms)
 	SearchGyms(ctx context.Context, request SearchGymsRequestObject) (SearchGymsResponseObject, error)
 	// CreateGym Adds a gym to the shared directory.
 	// (POST /gyms)
 	CreateGym(ctx context.Context, request CreateGymRequestObject) (CreateGymResponseObject, error)
-	// ListGymChains Chain names already in the directory, most used first (at most 100), for suggestions.
+	// ListGymChains The chain names a gym may have, most used first, for the gym forms.
 	// (GET /gyms/chains)
 	ListGymChains(ctx context.Context, request ListGymChainsRequestObject) (ListGymChainsResponseObject, error)
 	// DeleteGym Deletes a gym (admins only).
@@ -8185,6 +8660,120 @@ func (sh *strictHandler) ListFriendRequests(w http.ResponseWriter, r *http.Reque
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(ListFriendRequestsResponseObject); ok {
 		if err := validResponse.VisitListFriendRequestsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ListChainList operation middleware
+func (sh *strictHandler) ListChainList(w http.ResponseWriter, r *http.Request) {
+	var request ListChainListRequestObject
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.ListChainList(ctx, request.(ListChainListRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListChainList")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListChainListResponseObject); ok {
+		if err := validResponse.VisitListChainListResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// CreateGymChain operation middleware
+func (sh *strictHandler) CreateGymChain(w http.ResponseWriter, r *http.Request) {
+	var request CreateGymChainRequestObject
+
+	var body CreateGymChainJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.CreateGymChain(ctx, request.(CreateGymChainRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "CreateGymChain")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(CreateGymChainResponseObject); ok {
+		if err := validResponse.VisitCreateGymChainResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// DeleteGymChain operation middleware
+func (sh *strictHandler) DeleteGymChain(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
+	var request DeleteGymChainRequestObject
+
+	request.Id = id
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.DeleteGymChain(ctx, request.(DeleteGymChainRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "DeleteGymChain")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(DeleteGymChainResponseObject); ok {
+		if err := validResponse.VisitDeleteGymChainResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// RenameGymChain operation middleware
+func (sh *strictHandler) RenameGymChain(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
+	var request RenameGymChainRequestObject
+
+	request.Id = id
+
+	var body RenameGymChainJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.RenameGymChain(ctx, request.(RenameGymChainRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "RenameGymChain")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(RenameGymChainResponseObject); ok {
+		if err := validResponse.VisitRenameGymChainResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {
