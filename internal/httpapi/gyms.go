@@ -169,3 +169,42 @@ func (a gymsAPI) DeleteGymChain(ctx context.Context, req gen.DeleteGymChainReque
 	}
 	return gen.DeleteGymChain204Response{}, nil
 }
+
+func chainRequestOut(r gym.ChainRequest) gen.GymChainRequest {
+	return gen.GymChainRequest{Id: r.ID, Name: r.Name, CreatedAt: r.CreatedAt, Username: r.Username, DisplayName: r.DisplayName}
+}
+
+func (a gymsAPI) RequestGymChain(ctx context.Context, req gen.RequestGymChainRequestObject) (gen.RequestGymChainResponseObject, error) {
+	r, err := a.gyms.RequestChain(ctx, userFrom(ctx), req.Body.Name)
+	if err != nil {
+		return nil, err
+	}
+	return gen.RequestGymChain201JSONResponse(chainRequestOut(r)), nil
+}
+
+func (a gymsAPI) ListChainRequests(ctx context.Context, _ gen.ListChainRequestsRequestObject) (gen.ListChainRequestsResponseObject, error) {
+	list, err := a.gyms.ChainRequests(ctx, userFrom(ctx))
+	if err != nil {
+		return nil, err
+	}
+	out := make(gen.ListChainRequests200JSONResponse, 0, len(list))
+	for _, r := range list {
+		out = append(out, chainRequestOut(r))
+	}
+	return out, nil
+}
+
+func (a gymsAPI) ApproveChainRequest(ctx context.Context, req gen.ApproveChainRequestRequestObject) (gen.ApproveChainRequestResponseObject, error) {
+	c, err := a.gyms.ApproveChainRequest(ctx, userFrom(ctx), req.Id)
+	if err != nil {
+		return nil, err
+	}
+	return gen.ApproveChainRequest200JSONResponse(chainOut(c)), nil
+}
+
+func (a gymsAPI) DeclineChainRequest(ctx context.Context, req gen.DeclineChainRequestRequestObject) (gen.DeclineChainRequestResponseObject, error) {
+	if err := a.gyms.DeclineChainRequest(ctx, userFrom(ctx), req.Id); err != nil {
+		return nil, err
+	}
+	return gen.DeclineChainRequest204Response{}, nil
+}

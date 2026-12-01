@@ -70,6 +70,12 @@ type Store interface {
 	MoveChainGyms(ctx context.Context, arg db.MoveChainGymsParams) error
 	DeleteChain(ctx context.Context, id uuid.UUID) error
 	CountChainGyms(ctx context.Context, name *string) (int32, error)
+	ListChainRequests(ctx context.Context) ([]db.ListChainRequestsRow, error)
+	InsertChainRequest(ctx context.Context, arg db.InsertChainRequestParams) (db.InsertChainRequestRow, error)
+	CountUserChainRequests(ctx context.Context, userID uuid.UUID) (int32, error)
+	LockChainRequest(ctx context.Context, id uuid.UUID) (db.LockChainRequestRow, error)
+	DeleteChainRequest(ctx context.Context, id uuid.UUID) error
+	DeleteChainRequestsNamed(ctx context.Context, name string) error
 }
 
 var _ Store = (*db.Queries)(nil)

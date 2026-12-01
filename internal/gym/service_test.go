@@ -225,6 +225,19 @@ func (f *fakeStore) MoveChainGyms(context.Context, db.MoveChainGymsParams) error
 func (f *fakeStore) DeleteChain(context.Context, uuid.UUID) error                { return nil }
 func (f *fakeStore) CountChainGyms(context.Context, *string) (int32, error)      { return 0, nil }
 
+func (f *fakeStore) ListChainRequests(context.Context) ([]db.ListChainRequestsRow, error) {
+	return nil, nil
+}
+func (f *fakeStore) InsertChainRequest(_ context.Context, a db.InsertChainRequestParams) (db.InsertChainRequestRow, error) {
+	return db.InsertChainRequestRow{ID: uuid.New(), Name: a.Name}, nil
+}
+func (f *fakeStore) CountUserChainRequests(context.Context, uuid.UUID) (int32, error) { return 0, nil }
+func (f *fakeStore) LockChainRequest(context.Context, uuid.UUID) (db.LockChainRequestRow, error) {
+	return db.LockChainRequestRow{}, pgx.ErrNoRows
+}
+func (f *fakeStore) DeleteChainRequest(context.Context, uuid.UUID) error    { return nil }
+func (f *fakeStore) DeleteChainRequestsNamed(context.Context, string) error { return nil }
+
 func (f *fakeStore) GymUserRole(context.Context, uuid.UUID) (db.UserRole, error) {
 	if f.role == "" {
 		return db.UserRoleUser, nil

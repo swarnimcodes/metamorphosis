@@ -490,6 +490,17 @@ type GymChainName struct {
 	Name string `json:"name"`
 }
 
+// GymChainRequest defines model for GymChainRequest.
+type GymChainRequest struct {
+	CreatedAt   time.Time          `json:"created_at"`
+	DisplayName string             `json:"display_name"`
+	Id          openapi_types.UUID `json:"id"`
+	Name        string             `json:"name"`
+
+	// Username Who asked; empty in the response to making a request.
+	Username string `json:"username"`
+}
+
 // GymChange defines model for GymChange.
 type GymChange struct {
 	From *string `json:"from"`
@@ -614,6 +625,9 @@ type Me struct {
 
 	// Role What the account may do to the shared gym directory. Granted by an operator, never through the API.
 	Role MeRole `json:"role"`
+
+	// CreatedAt When the account was made.
+	CreatedAt time.Time `json:"created_at"`
 }
 
 // MeRole What the account may do to the shared gym directory. Granted by an operator, never through the API.
@@ -1146,6 +1160,9 @@ type RefreshSessionJSONRequestBody = AuthRefreshRequest
 // SetBodyWeightJSONRequestBody defines body for SetBodyWeight for application/json ContentType.
 type SetBodyWeightJSONRequestBody SetBodyWeightJSONBody
 
+// RequestGymChainJSONRequestBody defines body for RequestGymChain for application/json ContentType.
+type RequestGymChainJSONRequestBody = GymChainName
+
 // CreateGymChainJSONRequestBody defines body for CreateGymChain for application/json ContentType.
 type CreateGymChainJSONRequestBody = GymChainName
 
@@ -1303,6 +1320,18 @@ type ServerInterface interface {
 	// ListFriendRequests Requests waiting for you and the ones you sent.
 	// (GET /friends/requests)
 	ListFriendRequests(w http.ResponseWriter, r *http.Request)
+	// ListChainRequests Chains people asked for, oldest first (moderators and admins).
+	// (GET /gym-chain-requests)
+	ListChainRequests(w http.ResponseWriter, r *http.Request)
+	// RequestGymChain Asks for a chain to be added to the list.
+	// (POST /gym-chain-requests)
+	RequestGymChain(w http.ResponseWriter, r *http.Request)
+	// DeclineChainRequest Turns a request down (moderators and admins).
+	// (DELETE /gym-chain-requests/{id})
+	DeclineChainRequest(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
+	// ApproveChainRequest Adds the requested chain to the list and settles the request (moderators and admins).
+	// (POST /gym-chain-requests/{id}/approve)
+	ApproveChainRequest(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
 	// ListChainList The chain list with how many gyms use each, A to Z.
 	// (GET /gym-chains)
 	ListChainList(w http.ResponseWriter, r *http.Request)
@@ -1548,6 +1577,30 @@ func (_ Unimplemented) ListFriends(w http.ResponseWriter, r *http.Request) {
 // ListFriendRequests Requests waiting for you and the ones you sent.
 // (GET /friends/requests)
 func (_ Unimplemented) ListFriendRequests(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// ListChainRequests Chains people asked for, oldest first (moderators and admins).
+// (GET /gym-chain-requests)
+func (_ Unimplemented) ListChainRequests(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// RequestGymChain Asks for a chain to be added to the list.
+// (POST /gym-chain-requests)
+func (_ Unimplemented) RequestGymChain(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// DeclineChainRequest Turns a request down (moderators and admins).
+// (DELETE /gym-chain-requests/{id})
+func (_ Unimplemented) DeclineChainRequest(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// ApproveChainRequest Adds the requested chain to the list and settles the request (moderators and admins).
+// (POST /gym-chain-requests/{id}/approve)
+func (_ Unimplemented) ApproveChainRequest(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -2351,6 +2404,86 @@ func (siw *ServerInterfaceWrapper) ListFriendRequests(w http.ResponseWriter, r *
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.ListFriendRequests(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ListChainRequests operation middleware
+func (siw *ServerInterfaceWrapper) ListChainRequests(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListChainRequests(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// RequestGymChain operation middleware
+func (siw *ServerInterfaceWrapper) RequestGymChain(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.RequestGymChain(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// DeclineChainRequest operation middleware
+func (siw *ServerInterfaceWrapper) DeclineChainRequest(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", chi.URLParam(r, "id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.DeclineChainRequest(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ApproveChainRequest operation middleware
+func (siw *ServerInterfaceWrapper) ApproveChainRequest(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", chi.URLParam(r, "id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ApproveChainRequest(w, r, id)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -3905,6 +4038,18 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 		r.Patch(options.BaseURL+"/gym-chains/{id}", wrapper.RenameGymChain)
 	})
 	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/gym-chain-requests", wrapper.ListChainRequests)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/gym-chain-requests", wrapper.RequestGymChain)
+	})
+	r.Group(func(r chi.Router) {
+		r.Delete(options.BaseURL+"/gym-chain-requests/{id}", wrapper.DeclineChainRequest)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/gym-chain-requests/{id}/approve", wrapper.ApproveChainRequest)
+	})
+	r.Group(func(r chi.Router) {
 		r.Delete(options.BaseURL+"/gyms/{id}", wrapper.DeleteGym)
 	})
 	r.Group(func(r chi.Router) {
@@ -4876,6 +5021,241 @@ func (response ListFriendRequests401JSONResponse) VisitListFriendRequestsRespons
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListChainRequestsRequestObject struct {
+}
+
+type ListChainRequestsResponseObject interface {
+	VisitListChainRequestsResponse(w http.ResponseWriter) error
+}
+
+type ListChainRequests200JSONResponse []GymChainRequest
+
+func (response ListChainRequests200JSONResponse) VisitListChainRequestsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListChainRequests401JSONResponse struct{ UnauthorizedJSONResponse }
+
+func (response ListChainRequests401JSONResponse) VisitListChainRequestsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListChainRequests403JSONResponse struct{ ForbiddenJSONResponse }
+
+func (response ListChainRequests403JSONResponse) VisitListChainRequestsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RequestGymChainRequestObject struct {
+	Body *RequestGymChainJSONRequestBody
+}
+
+type RequestGymChainResponseObject interface {
+	VisitRequestGymChainResponse(w http.ResponseWriter) error
+}
+
+type RequestGymChain201JSONResponse GymChainRequest
+
+func (response RequestGymChain201JSONResponse) VisitRequestGymChainResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(201)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RequestGymChain400JSONResponse struct{ BadRequestJSONResponse }
+
+func (response RequestGymChain400JSONResponse) VisitRequestGymChainResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RequestGymChain401JSONResponse struct{ UnauthorizedJSONResponse }
+
+func (response RequestGymChain401JSONResponse) VisitRequestGymChainResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RequestGymChain409JSONResponse Error
+
+func (response RequestGymChain409JSONResponse) VisitRequestGymChainResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeclineChainRequestRequestObject struct {
+	Id openapi_types.UUID `json:"id"`
+}
+
+type DeclineChainRequestResponseObject interface {
+	VisitDeclineChainRequestResponse(w http.ResponseWriter) error
+}
+
+type DeclineChainRequest204Response struct {
+}
+
+func (response DeclineChainRequest204Response) VisitDeclineChainRequestResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type DeclineChainRequest401JSONResponse struct{ UnauthorizedJSONResponse }
+
+func (response DeclineChainRequest401JSONResponse) VisitDeclineChainRequestResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeclineChainRequest403JSONResponse struct{ ForbiddenJSONResponse }
+
+func (response DeclineChainRequest403JSONResponse) VisitDeclineChainRequestResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeclineChainRequest404JSONResponse struct{ NotFoundJSONResponse }
+
+func (response DeclineChainRequest404JSONResponse) VisitDeclineChainRequestResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ApproveChainRequestRequestObject struct {
+	Id openapi_types.UUID `json:"id"`
+}
+
+type ApproveChainRequestResponseObject interface {
+	VisitApproveChainRequestResponse(w http.ResponseWriter) error
+}
+
+type ApproveChainRequest200JSONResponse GymChain
+
+func (response ApproveChainRequest200JSONResponse) VisitApproveChainRequestResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ApproveChainRequest401JSONResponse struct{ UnauthorizedJSONResponse }
+
+func (response ApproveChainRequest401JSONResponse) VisitApproveChainRequestResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ApproveChainRequest403JSONResponse struct{ ForbiddenJSONResponse }
+
+func (response ApproveChainRequest403JSONResponse) VisitApproveChainRequestResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ApproveChainRequest404JSONResponse struct{ NotFoundJSONResponse }
+
+func (response ApproveChainRequest404JSONResponse) VisitApproveChainRequestResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -8046,6 +8426,18 @@ type StrictServerInterface interface {
 	// ListFriendRequests Requests waiting for you and the ones you sent.
 	// (GET /friends/requests)
 	ListFriendRequests(ctx context.Context, request ListFriendRequestsRequestObject) (ListFriendRequestsResponseObject, error)
+	// ListChainRequests Chains people asked for, oldest first (moderators and admins).
+	// (GET /gym-chain-requests)
+	ListChainRequests(ctx context.Context, request ListChainRequestsRequestObject) (ListChainRequestsResponseObject, error)
+	// RequestGymChain Asks for a chain to be added to the list.
+	// (POST /gym-chain-requests)
+	RequestGymChain(ctx context.Context, request RequestGymChainRequestObject) (RequestGymChainResponseObject, error)
+	// DeclineChainRequest Turns a request down (moderators and admins).
+	// (DELETE /gym-chain-requests/{id})
+	DeclineChainRequest(ctx context.Context, request DeclineChainRequestRequestObject) (DeclineChainRequestResponseObject, error)
+	// ApproveChainRequest Adds the requested chain to the list and settles the request (moderators and admins).
+	// (POST /gym-chain-requests/{id}/approve)
+	ApproveChainRequest(ctx context.Context, request ApproveChainRequestRequestObject) (ApproveChainRequestResponseObject, error)
 	// ListChainList The chain list with how many gyms use each, A to Z.
 	// (GET /gym-chains)
 	ListChainList(ctx context.Context, request ListChainListRequestObject) (ListChainListResponseObject, error)
@@ -8660,6 +9052,113 @@ func (sh *strictHandler) ListFriendRequests(w http.ResponseWriter, r *http.Reque
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(ListFriendRequestsResponseObject); ok {
 		if err := validResponse.VisitListFriendRequestsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ListChainRequests operation middleware
+func (sh *strictHandler) ListChainRequests(w http.ResponseWriter, r *http.Request) {
+	var request ListChainRequestsRequestObject
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.ListChainRequests(ctx, request.(ListChainRequestsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListChainRequests")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListChainRequestsResponseObject); ok {
+		if err := validResponse.VisitListChainRequestsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// RequestGymChain operation middleware
+func (sh *strictHandler) RequestGymChain(w http.ResponseWriter, r *http.Request) {
+	var request RequestGymChainRequestObject
+
+	var body RequestGymChainJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.RequestGymChain(ctx, request.(RequestGymChainRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "RequestGymChain")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(RequestGymChainResponseObject); ok {
+		if err := validResponse.VisitRequestGymChainResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// DeclineChainRequest operation middleware
+func (sh *strictHandler) DeclineChainRequest(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
+	var request DeclineChainRequestRequestObject
+
+	request.Id = id
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.DeclineChainRequest(ctx, request.(DeclineChainRequestRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "DeclineChainRequest")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(DeclineChainRequestResponseObject); ok {
+		if err := validResponse.VisitDeclineChainRequestResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ApproveChainRequest operation middleware
+func (sh *strictHandler) ApproveChainRequest(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
+	var request ApproveChainRequestRequestObject
+
+	request.Id = id
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.ApproveChainRequest(ctx, request.(ApproveChainRequestRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ApproveChainRequest")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ApproveChainRequestResponseObject); ok {
+		if err := validResponse.VisitApproveChainRequestResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

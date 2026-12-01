@@ -326,6 +326,67 @@ paths:
         "409":
           description: Gyms still use it (code `chain_in_use`).
           content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+  /gym-chain-requests:
+    get:
+      operationId: listChainRequests
+      tags: [gyms]
+      summary: Chains people asked for, oldest first (moderators and admins).
+      responses:
+        "200":
+          description: The requests.
+          content:
+            application/json:
+              schema: { type: array, items: { $ref: "#/components/schemas/GymChainRequest" } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+    post:
+      operationId: requestGymChain
+      tags: [gyms]
+      summary: Asks for a chain to be added to the list.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/GymChainName" }
+      responses:
+        "201":
+          description: The request.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/GymChainRequest" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "409":
+          description: The chain is on the list already (`chain_exists`), someone asked for it already (`chain_requested`), or you have too many waiting (`too_many_requests`).
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+  /gym-chain-requests/{id}:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+    delete:
+      operationId: declineChainRequest
+      tags: [gyms]
+      summary: Turns a request down (moderators and admins).
+      responses:
+        "204": { description: Removed. }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /gym-chain-requests/{id}/approve:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+    post:
+      operationId: approveChainRequest
+      tags: [gyms]
+      summary: Adds the requested chain to the list and settles the request (moderators and admins).
+      responses:
+        "200":
+          description: The chain now on the list.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/GymChain" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
   /gyms/{id}:
     parameters:
       - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
@@ -1183,7 +1244,7 @@ components:
     # >>> account
     Me:
       type: object
-      required: [id, username, display_name, email, avatar_url, unit_system, timezone, role]
+      required: [id, username, display_name, email, avatar_url, unit_system, timezone, role, created_at]
       properties:
         id: { x-order: 1, type: string, format: uuid }
         username: { x-order: 2, type: string }
@@ -1193,6 +1254,7 @@ components:
         unit_system: { x-order: 6, type: string, description: "`metric` or `imperial`." }
         timezone: { x-order: 7, type: string, description: An IANA zone name. }
         role: { x-order: 8, type: string, enum: [user, moderator, admin], description: "What the account may do to the shared gym directory. Granted by an operator, never through the API." }
+        created_at: { x-order: 9, type: string, format: date-time, description: When the account was made. }
     MeUpdate:
       type: object
       description: Every field is optional; null or absent leaves it unchanged.
@@ -1341,6 +1403,15 @@ components:
       required: [name]
       properties:
         name: { type: string }
+    GymChainRequest:
+      type: object
+      required: [id, name, created_at, username, display_name]
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        created_at: { type: string, format: date-time }
+        username: { type: string, description: Who asked; empty in the response to making a request. }
+        display_name: { type: string }
     GymMerge:
       type: object
       required: [into]
