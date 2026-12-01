@@ -166,3 +166,25 @@ delete from gym_chains where id = @id;
 
 -- name: CountChainGyms :one
 select count(*)::int from gyms where chain = @name;
+-- name: ListChainRequests :many
+select r.id, r.name, r.created_at, u.username::text as username, u.display_name
+  from gym_chain_requests r join users u on u.id = r.user_id
+ order by r.created_at;
+
+-- name: InsertChainRequest :one
+-- Nothing comes back when the same chain is already asked for (in any capitalisation).
+insert into gym_chain_requests (user_id, name) values (@user_id, @name)
+on conflict (lower(name)) do nothing returning id, name, created_at;
+
+-- name: CountUserChainRequests :one
+select count(*)::int from gym_chain_requests where user_id = @user_id;
+
+-- name: LockChainRequest :one
+select id, name from gym_chain_requests where id = @id for update;
+
+-- name: DeleteChainRequest :exec
+delete from gym_chain_requests where id = @id;
+
+-- name: DeleteChainRequestsNamed :exec
+-- A chain added by any route settles every request for it.
+delete from gym_chain_requests where lower(name) = lower(@name::text);

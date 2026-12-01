@@ -101,6 +101,9 @@ func (s *Service) CreateChain(ctx context.Context, user uuid.UUID, name string) 
 		if err != nil {
 			return err
 		}
+		if err := st.DeleteChainRequestsNamed(ctx, row.Name); err != nil {
+			return err
+		}
 		out = Chain{ID: row.ID, Name: row.Name}
 		return nil
 	})

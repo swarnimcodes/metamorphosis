@@ -7,6 +7,7 @@ package db
 
 import (
 	"context"
+	"time"
 
 	"github.com/google/uuid"
 )
@@ -22,7 +23,7 @@ func (q *Queries) DeleteUser(ctx context.Context, id uuid.UUID) error {
 }
 
 const getMe = `-- name: GetMe :one
-select id, username, display_name, email, avatar_url, unit_system, timezone, role
+select id, username, display_name, email, avatar_url, unit_system, timezone, role, created_at
   from users
  where id = $1 and deleted_at is null
 `
@@ -36,6 +37,7 @@ type GetMeRow struct {
 	UnitSystem  UnitSystem `json:"unit_system"`
 	Timezone    string     `json:"timezone"`
 	Role        UserRole   `json:"role"`
+	CreatedAt   time.Time  `json:"created_at"`
 }
 
 func (q *Queries) GetMe(ctx context.Context, id uuid.UUID) (GetMeRow, error) {
@@ -50,6 +52,7 @@ func (q *Queries) GetMe(ctx context.Context, id uuid.UUID) (GetMeRow, error) {
 		&i.UnitSystem,
 		&i.Timezone,
 		&i.Role,
+		&i.CreatedAt,
 	)
 	return i, err
 }
@@ -169,7 +172,7 @@ update users
        unit_system = coalesce($2::unit_system, unit_system),
        timezone = coalesce($3, timezone)
  where id = $4 and deleted_at is null
-returning id, username, display_name, email, avatar_url, unit_system, timezone, role
+returning id, username, display_name, email, avatar_url, unit_system, timezone, role, created_at
 `
 
 type UpdateMeParams struct {
@@ -188,6 +191,7 @@ type UpdateMeRow struct {
 	UnitSystem  UnitSystem `json:"unit_system"`
 	Timezone    string     `json:"timezone"`
 	Role        UserRole   `json:"role"`
+	CreatedAt   time.Time  `json:"created_at"`
 }
 
 // A NULL parameter leaves the column as it is.
@@ -208,6 +212,7 @@ func (q *Queries) UpdateMe(ctx context.Context, arg UpdateMeParams) (UpdateMeRow
 		&i.UnitSystem,
 		&i.Timezone,
 		&i.Role,
+		&i.CreatedAt,
 	)
 	return i, err
 }

@@ -10,6 +10,7 @@ import (
 	"math/rand/v2"
 	"slices"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"github.com/google/uuid"
@@ -85,6 +86,8 @@ type Profile struct {
 	Timezone    string
 	// Role is user, moderator or admin.
 	Role string
+	// CreatedAt is when the account was made.
+	CreatedAt time.Time
 }
 
 // Login is what every sign-in path returns.
@@ -96,8 +99,8 @@ type Login struct {
 
 // ---- profile ----
 
-func profile(id uuid.UUID, username, displayName, email string, avatar *string, unit db.UnitSystem, tz string, role db.UserRole) Profile {
-	return Profile{ID: id, Username: username, DisplayName: displayName, Email: email, AvatarURL: avatar, UnitSystem: string(unit), Timezone: tz, Role: string(role)}
+func profile(id uuid.UUID, username, displayName, email string, avatar *string, unit db.UnitSystem, tz string, role db.UserRole, createdAt time.Time) Profile {
+	return Profile{CreatedAt: createdAt, ID: id, Username: username, DisplayName: displayName, Email: email, AvatarURL: avatar, UnitSystem: string(unit), Timezone: tz, Role: string(role)}
 }
 
 // Me returns the caller's profile. A token for an account that no longer exists is simply unauthorized.
@@ -109,7 +112,7 @@ func (s *Service) Me(ctx context.Context, user uuid.UUID) (Profile, error) {
 	if err != nil {
 		return Profile{}, err
 	}
-	return profile(r.ID, r.Username, r.DisplayName, r.Email, r.AvatarUrl, r.UnitSystem, r.Timezone, r.Role), nil
+	return profile(r.ID, r.Username, r.DisplayName, r.Email, r.AvatarUrl, r.UnitSystem, r.Timezone, r.Role, r.CreatedAt), nil
 }
 
 // ProfileChanges are the fields to change; nil means unchanged.
@@ -152,7 +155,7 @@ func (s *Service) UpdateProfile(ctx context.Context, user uuid.UUID, c ProfileCh
 	if err != nil {
 		return Profile{}, err
 	}
-	return profile(r.ID, r.Username, r.DisplayName, r.Email, r.AvatarUrl, r.UnitSystem, r.Timezone, r.Role), nil
+	return profile(r.ID, r.Username, r.DisplayName, r.Email, r.AvatarUrl, r.UnitSystem, r.Timezone, r.Role, r.CreatedAt), nil
 }
 
 // Delete permanently removes the account and everything it owns (it all cascades from the user row). The

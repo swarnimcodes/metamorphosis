@@ -1,6 +1,9 @@
 package acceptance
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 func chainByName(list Val, name string) (Val, bool) {
 	for _, c := range list.Arr() {
@@ -76,4 +79,64 @@ func TestChainsAreKeptByStaffAndUsersPickFromThem(t *testing.T) {
 	errBody(t, del(t, "/gym-chains/"+spare, user.Token), 403, "only moderators can remove chains", "forbidden")
 	noContent(t, del(t, "/gym-chains/"+spare, mod.Token))
 	notFound(t, del(t, "/gym-chains/"+spare, mod.Token))
+}
+
+func TestChainRequestsAreAskedForByAnyoneAndSettledByStaff(t *testing.T) {
+	t.Parallel()
+	user, other, mod := newUser(t, "requser"), newUser(t, "reqother"), roleUser(t, "reqmod", "moderator")
+	name := "Req" + randLetters(10)
+
+	// Anyone asks; the list of requests is for staff.
+	req := created(t, post(t, "/gym-chain-requests", user.Token, map[string]any{"name": "  " + name + " "}))
+	str(t, "name trimmed", req.Get("name"), name)
+	status(t, post(t, "/gym-chain-requests", user.Token, map[string]any{"name": " "}), 400)
+	unauthorized(t, post(t, "/gym-chain-requests", "", map[string]any{"name": name}))
+	errBody(t, get(t, "/gym-chain-requests", user.Token), 403, "only moderators can see chain requests", "forbidden")
+	errBody(t, post(t, "/gym-chain-requests/"+req.Get("id").Str()+"/approve", user.Token, nil), 403, "only moderators can approve chain requests", "forbidden")
+
+	// The same chain asked for twice is one request; a chain already listed cannot be asked for.
+	errBody(t, post(t, "/gym-chain-requests", other.Token, map[string]any{"name": strings.ToUpper(name)}), 409, "someone has asked for that chain already", "chain_requested")
+	listed := "Listed" + randLetters(10)
+	created(t, post(t, "/gym-chains", mod.Token, map[string]any{"name": listed}))
+	errBody(t, post(t, "/gym-chain-requests", user.Token, map[string]any{"name": listed}), 409, "that chain is already in the list", "chain_exists")
+
+	// Staff see who asked, and approving adds the chain.
+	found := func(list Val, n string) (Val, bool) {
+		for _, r := range list.Arr() {
+			if r.Get("name").Str() == n {
+				return r, true
+			}
+		}
+		return Val{}, false
+	}
+	r, okFound := found(ok(t, get(t, "/gym-chain-requests", mod.Token)).JSON, name)
+	isTrue(t, "request is listed", okFound)
+	str(t, "who asked", r.Get("username"), user.Name)
+	c := ok(t, post(t, "/gym-chain-requests/"+req.Get("id").Str()+"/approve", mod.Token, nil))
+	str(t, "chain added", c.Get("name"), name)
+	_, onList := chainByName(ok(t, get(t, "/gym-chains", user.Token)).JSON, name)
+	isTrue(t, "now on the list", onList)
+	_, still := found(ok(t, get(t, "/gym-chain-requests", mod.Token)).JSON, name)
+	isTrue(t, "request settled", !still)
+	status(t, post(t, "/gym-chain-requests/"+req.Get("id").Str()+"/approve", mod.Token, nil), 404)
+
+	// Declining removes it without adding the chain; staff adding a chain directly settles a matching request.
+	no := "No" + randLetters(10)
+	nr := created(t, post(t, "/gym-chain-requests", user.Token, map[string]any{"name": no}))
+	errBody(t, del(t, "/gym-chain-requests/"+nr.Get("id").Str(), user.Token), 403, "only moderators can decline chain requests", "forbidden")
+	noContent(t, del(t, "/gym-chain-requests/"+nr.Get("id").Str(), mod.Token))
+	_, onList = chainByName(ok(t, get(t, "/gym-chains", user.Token)).JSON, no)
+	isTrue(t, "declined chain not added", !onList)
+	direct := "Direct" + randLetters(10)
+	created(t, post(t, "/gym-chain-requests", user.Token, map[string]any{"name": direct}))
+	created(t, post(t, "/gym-chains", mod.Token, map[string]any{"name": direct}))
+	_, still = found(ok(t, get(t, "/gym-chain-requests", mod.Token)).JSON, direct)
+	isTrue(t, "added directly settles the request", !still)
+
+	// One person may not flood the list.
+	flooder := newUser(t, "reqflood")
+	for i := 0; i < 5; i++ {
+		created(t, post(t, "/gym-chain-requests", flooder.Token, map[string]any{"name": "Flood" + randLetters(12)}))
+	}
+	errBody(t, post(t, "/gym-chain-requests", flooder.Token, map[string]any{"name": "Flood" + randLetters(12)}), 409, "you have several requests waiting already: a moderator will get to them", "too_many_requests")
 }

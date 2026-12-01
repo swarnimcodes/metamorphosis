@@ -41,12 +41,42 @@ func (q *Queries) CountRecentGymEdits(ctx context.Context, arg CountRecentGymEdi
 	return column_1, err
 }
 
+const countUserChainRequests = `-- name: CountUserChainRequests :one
+select count(*)::int from gym_chain_requests where user_id = $1
+`
+
+func (q *Queries) CountUserChainRequests(ctx context.Context, userID uuid.UUID) (int32, error) {
+	row := q.db.QueryRow(ctx, countUserChainRequests, userID)
+	var column_1 int32
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
 const deleteChain = `-- name: DeleteChain :exec
 delete from gym_chains where id = $1
 `
 
 func (q *Queries) DeleteChain(ctx context.Context, id uuid.UUID) error {
 	_, err := q.db.Exec(ctx, deleteChain, id)
+	return err
+}
+
+const deleteChainRequest = `-- name: DeleteChainRequest :exec
+delete from gym_chain_requests where id = $1
+`
+
+func (q *Queries) DeleteChainRequest(ctx context.Context, id uuid.UUID) error {
+	_, err := q.db.Exec(ctx, deleteChainRequest, id)
+	return err
+}
+
+const deleteChainRequestsNamed = `-- name: DeleteChainRequestsNamed :exec
+delete from gym_chain_requests where lower(name) = lower($1::text)
+`
+
+// A chain added by any route settles every request for it.
+func (q *Queries) DeleteChainRequestsNamed(ctx context.Context, name string) error {
+	_, err := q.db.Exec(ctx, deleteChainRequestsNamed, name)
 	return err
 }
 
@@ -196,6 +226,30 @@ func (q *Queries) InsertChain(ctx context.Context, arg InsertChainParams) (Inser
 	return i, err
 }
 
+const insertChainRequest = `-- name: InsertChainRequest :one
+insert into gym_chain_requests (user_id, name) values ($1, $2)
+on conflict (lower(name)) do nothing returning id, name, created_at
+`
+
+type InsertChainRequestParams struct {
+	UserID uuid.UUID `json:"user_id"`
+	Name   string    `json:"name"`
+}
+
+type InsertChainRequestRow struct {
+	ID        uuid.UUID `json:"id"`
+	Name      string    `json:"name"`
+	CreatedAt time.Time `json:"created_at"`
+}
+
+// Nothing comes back when the same chain is already asked for (in any capitalisation).
+func (q *Queries) InsertChainRequest(ctx context.Context, arg InsertChainRequestParams) (InsertChainRequestRow, error) {
+	row := q.db.QueryRow(ctx, insertChainRequest, arg.UserID, arg.Name)
+	var i InsertChainRequestRow
+	err := row.Scan(&i.ID, &i.Name, &i.CreatedAt)
+	return i, err
+}
+
 const insertGym = `-- name: InsertGym :one
 insert into gyms (name, chain, area, address, city, state, country_code, maps_url, created_by)
 values ($1, $2, $3, $4, $5, $6, $7, $8, $9)
@@ -281,6 +335,46 @@ func (q *Queries) InsertGymEdit(ctx context.Context, arg InsertGymEditParams) er
 		arg.RevertOf,
 	)
 	return err
+}
+
+const listChainRequests = `-- name: ListChainRequests :many
+select r.id, r.name, r.created_at, u.username::text as username, u.display_name
+  from gym_chain_requests r join users u on u.id = r.user_id
+ order by r.created_at
+`
+
+type ListChainRequestsRow struct {
+	ID          uuid.UUID `json:"id"`
+	Name        string    `json:"name"`
+	CreatedAt   time.Time `json:"created_at"`
+	Username    string    `json:"username"`
+	DisplayName string    `json:"display_name"`
+}
+
+func (q *Queries) ListChainRequests(ctx context.Context) ([]ListChainRequestsRow, error) {
+	rows, err := q.db.Query(ctx, listChainRequests)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListChainRequestsRow
+	for rows.Next() {
+		var i ListChainRequestsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Name,
+			&i.CreatedAt,
+			&i.Username,
+			&i.DisplayName,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const listChainsWithCounts = `-- name: ListChainsWithCounts :many
@@ -475,6 +569,22 @@ type LockChainRow struct {
 func (q *Queries) LockChain(ctx context.Context, id uuid.UUID) (LockChainRow, error) {
 	row := q.db.QueryRow(ctx, lockChain, id)
 	var i LockChainRow
+	err := row.Scan(&i.ID, &i.Name)
+	return i, err
+}
+
+const lockChainRequest = `-- name: LockChainRequest :one
+select id, name from gym_chain_requests where id = $1 for update
+`
+
+type LockChainRequestRow struct {
+	ID   uuid.UUID `json:"id"`
+	Name string    `json:"name"`
+}
+
+func (q *Queries) LockChainRequest(ctx context.Context, id uuid.UUID) (LockChainRequestRow, error) {
+	row := q.db.QueryRow(ctx, lockChainRequest, id)
+	var i LockChainRequestRow
 	err := row.Scan(&i.ID, &i.Name)
 	return i, err
 }

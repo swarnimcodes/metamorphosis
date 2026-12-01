@@ -3,6 +3,7 @@ package acceptance
 import (
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestHealthReportsOk(t *testing.T) {
@@ -64,7 +65,9 @@ func TestDevLoginDefaultsAndDisplayName(t *testing.T) {
 	name := "dflt_" + randHex(8)
 	u, _ := loginAs(t, name)
 	me := ok(t, get(t, "/me", u.Token))
-	eq(t, "me field count", me.JSON.Len(), 8)
+	eq(t, "me field count", me.JSON.Len(), 9)
+	since := parseTime(t, me.Get("created_at").Str())
+	isTrue(t, "member since is when the account was made", time.Since(since) < time.Minute && time.Since(since) > -time.Minute)
 	str(t, "role defaults to user", me.Get("role"), "user")
 	str(t, "id", me.Get("id"), u.ID)
 	str(t, "username", me.Get("username"), name)

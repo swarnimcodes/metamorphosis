@@ -556,6 +556,14 @@ type GymChain struct {
 	CreatedAt time.Time     `json:"created_at"`
 }
 
+// Chains people asked to have added. Approving one adds it to gym_chains and removes the request.
+type GymChainRequest struct {
+	ID        uuid.UUID `json:"id"`
+	UserID    uuid.UUID `json:"user_id"`
+	Name      string    `json:"name"`
+	CreatedAt time.Time `json:"created_at"`
+}
+
 // One row per saved edit of a gym: which fields changed, from what, to what, and by whom.
 type GymEdit struct {
 	ID        uuid.UUID     `json:"id"`
