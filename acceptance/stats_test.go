@@ -348,7 +348,7 @@ func TestStatsProgressNumbersAndRecords(t *testing.T) {
 	arrayLen(t, "points", p, 3)
 	sameStrings(t, "dates", strs(p, "date"), []string{ymd(a), ymd(b), ymd(c)})
 	for _, pt := range p.Arr() {
-		eq(t, "point field count", pt.Len(), 12)
+		eq(t, "point field count", pt.Len(), 13)
 		isTrue(t, "workout_id is a uuid", uuidish(pt.Get("workout_id").Str()))
 	}
 
@@ -360,6 +360,12 @@ func TestStatsProgressNumbersAndRecords(t *testing.T) {
 	num(t, "best_e1rm_kg", p0.Get("best_e1rm_kg"), 50.67)
 	num(t, "top_reps", p0.Get("top_reps"), 8)
 	num(t, "total_reps", p0.Get("total_reps"), 14)
+	// The sets themselves, warm-up left out, in the order done: 40x8 then 40x6.
+	arrayLen(t, "set_list", p0.Get("set_list"), 2)
+	num(t, "set 1 weight", p0.Get("set_list").Idx(0).Get("weight_kg"), 40)
+	num(t, "set 1 reps", p0.Get("set_list").Idx(0).Get("reps"), 8)
+	num(t, "set 2 reps", p0.Get("set_list").Idx(1).Get("reps"), 6)
+	null(t, "set 1 duration", p0.Get("set_list").Idx(0).Get("duration_s"))
 	// B: 42.5x5 + 30x15 = 662.5 kg. The 15-rep set is too long for a 1RM estimate: 42.5 x (1 + 5/30) = 49.58.
 	p1 := p.Idx(1)
 	num(t, "volume_kg", p1.Get("volume_kg"), 662.5)

@@ -1782,7 +1782,7 @@ components:
     ProgressPoint:
       type: object
       description: One session. A figure that does not apply to the exercise's kind is null.
-      required: [date, workout_id, sets, volume_kg, top_weight_kg, best_e1rm_kg, top_reps, total_reps, best_duration_s, total_duration_s, best_distance_m, total_distance_m]
+      required: [date, workout_id, sets, volume_kg, top_weight_kg, best_e1rm_kg, top_reps, total_reps, best_duration_s, total_duration_s, best_distance_m, total_distance_m, set_list]
       properties:
         date: { type: string, format: date }
         workout_id: { type: string, format: uuid }
@@ -1796,6 +1796,18 @@ components:
         total_duration_s: { type: integer, format: int64, nullable: true }
         best_distance_m: { type: number, format: double, nullable: true }
         total_distance_m: { type: number, format: double, nullable: true }
+        set_list:
+          type: array
+          description: The session's working sets, in the order they were done.
+          items: { $ref: "#/components/schemas/ProgressSet" }
+    ProgressSet:
+      type: object
+      required: [weight_kg, reps, duration_s, distance_m]
+      properties:
+        weight_kg: { type: number, format: double, nullable: true }
+        reps: { type: integer, format: int32, nullable: true }
+        duration_s: { type: integer, format: int32, nullable: true }
+        distance_m: { type: number, format: double, nullable: true }
     ProgressNumberRecord:
       type: object
       required: [value, date]

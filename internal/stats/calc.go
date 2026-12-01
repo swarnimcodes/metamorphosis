@@ -222,6 +222,8 @@ type Point struct {
 	TotalDurationS *int64
 	BestDistanceM  *decimal.Decimal // 2
 	TotalDistanceM *decimal.Decimal // 2
+	// SetList is the session's working sets in the order they were done.
+	SetList []Set
 }
 
 func roundPtr(v *decimal.Decimal, places int32) *decimal.Decimal {
@@ -250,7 +252,7 @@ func sumDec(cur *decimal.Decimal, v decimal.Decimal) *decimal.Decimal {
 // PointOf folds the sets of one session into its point. Volume needs both weight and reps on a set; e1RM only
 // counts sets eligible for the estimate; every other figure is nil when no set logged the underlying value.
 func PointOf(day time.Time, workoutID uuid.UUID, sets []Set) Point {
-	p := Point{Date: date(day), WorkoutID: workoutID, Sets: int64(len(sets))}
+	p := Point{Date: date(day), WorkoutID: workoutID, Sets: int64(len(sets)), SetList: append([]Set(nil), sets...)}
 	var maxW, maxE, maxD, vol, dist *decimal.Decimal
 	for _, s := range sets {
 		if s.Weight != nil {
