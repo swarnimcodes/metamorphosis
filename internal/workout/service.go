@@ -161,7 +161,9 @@ type CreateInput struct {
 	GymID     *uuid.UUID
 	Notes     *string
 	StartedAt *time.Time
-	Timezone  *string
+	// EndedAt logs a workout that is already over (a past one): not before StartedAt, and not in the future.
+	EndedAt  *time.Time
+	Timezone *string
 }
 
 // UpdateInput changes a workout; nil leaves a field as it is.
@@ -347,6 +349,13 @@ func (s *Service) Create(ctx context.Context, user uuid.UUID, in CreateInput) (W
 			return Workout{}, notFound(err)
 		}
 	}
+	start := time.Now()
+	if in.StartedAt != nil {
+		start = *in.StartedAt
+	}
+	if err := validTimes(start, in.EndedAt); err != nil {
+		return Workout{}, err
+	}
 	gym := nullUUID(in.GymID)
 	if !gym.Valid {
 		// The join in the query means a gym-less workout never matches, so one in between does not reset it.
@@ -359,7 +368,7 @@ func (s *Service) Create(ctx context.Context, user uuid.UUID, in CreateInput) (W
 		}
 	}
 	id, err := s.store.InsertWorkout(ctx, db.InsertWorkoutParams{
-		UserID: user, Title: in.Title, GymID: gym, Notes: in.Notes, StartedAt: in.StartedAt, Timezone: &tz,
+		UserID: user, Title: in.Title, GymID: gym, Notes: in.Notes, StartedAt: in.StartedAt, EndedAt: in.EndedAt, Timezone: &tz,
 	})
 	if err != nil {
 		return Workout{}, err
@@ -449,6 +458,23 @@ func load(ctx context.Context, st Store, user, id uuid.UUID) (Workout, error) {
 func (s *Service) Update(ctx context.Context, user, id uuid.UUID, in UpdateInput) (Workout, error) {
 	if err := errors.Join(validText("title", in.Title, maxTitleChars), validText("notes", in.Notes, maxWorkoutNoteChars)); err != nil {
 		return Workout{}, firstError(err)
+	}
+	if in.StartedAt != nil || in.EndedAt != nil {
+		// Judge the times as they will be once changed, so moving only one of them cannot invert the other.
+		cur, err := s.store.GetWorkout(ctx, db.GetWorkoutParams{ID: id, UserID: user})
+		if err != nil {
+			return Workout{}, notFound(err)
+		}
+		start, end := cur.StartedAt, cur.EndedAt
+		if in.StartedAt != nil {
+			start = *in.StartedAt
+		}
+		if in.EndedAt != nil {
+			end = in.EndedAt
+		}
+		if err := validTimes(start, end); err != nil {
+			return Workout{}, err
+		}
 	}
 	_, err := s.store.UpdateWorkout(ctx, db.UpdateWorkoutParams{
 		ID: id, UserID: user, Title: in.Title, Notes: in.Notes, GymID: nullUUID(in.GymID),
@@ -684,4 +710,26 @@ func (s *Service) LastSession(ctx context.Context, user, exerciseID uuid.UUID, v
 		return LastSession{}, err
 	}
 	return LastSession{WorkoutID: last.WorkoutID, StartedAt: last.StartedAt.UTC(), Sets: setsFrom(rows)}, nil
+}
+
+// clockSkew is how far ahead of the server's clock a time may be: devices disagree by a little.
+const clockSkew = 5 * time.Minute
+
+// validTimes checks a workout's start and end (nil: not over yet): neither may be in the future, and it cannot end
+// before it starts.
+func validTimes(start time.Time, end *time.Time) error {
+	limit := time.Now().Add(clockSkew)
+	if start.After(limit) {
+		return domain.Invalid("started_at can't be in the future")
+	}
+	if end == nil {
+		return nil
+	}
+	if end.Before(start) {
+		return domain.Invalid("ended_at can't be before started_at")
+	}
+	if end.After(limit) {
+		return domain.Invalid("ended_at can't be in the future")
+	}
+	return nil
 }

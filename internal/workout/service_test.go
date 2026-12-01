@@ -50,6 +50,9 @@ func (f *fakeStore) InsertWorkout(_ context.Context, a db.InsertWorkoutParams) (
 	f.inserted = append(f.inserted, a)
 	return uuid.New(), nil
 }
+func (f *fakeStore) UpdateWorkout(_ context.Context, a db.UpdateWorkoutParams) (uuid.UUID, error) {
+	return a.ID, nil
+}
 func (f *fakeStore) GetWorkout(_ context.Context, a db.GetWorkoutParams) (db.GetWorkoutRow, error) {
 	return db.GetWorkoutRow{ID: a.ID, StartedAt: time.Now(), Timezone: "UTC"}, nil
 }
@@ -332,5 +335,45 @@ func TestFreeTextHasALengthCap(t *testing.T) {
 	// Right at the cap is fine.
 	if _, err := s.AddSet(ctx, user, id, workout.SetInput{Note: long(500)}); err != nil {
 		t.Errorf("a note of exactly 500 characters: %v", err)
+	}
+}
+
+func TestWorkoutTimesMayNotBeInTheFutureOrInverted(t *testing.T) {
+	ctx, me := context.Background(), uuid.New()
+	now := time.Now()
+	hourAgo, twoHoursAgo, inTwoHours := now.Add(-time.Hour), now.Add(-2*time.Hour), now.Add(2*time.Hour)
+	for _, c := range []struct {
+		name       string
+		start, end *time.Time
+		ok         bool
+	}{
+		{"a past workout", &twoHoursAgo, &hourAgo, true},
+		{"started now, not over", nil, nil, true},
+		{"starts in the future", &inTwoHours, nil, false},
+		{"ends before it starts", &hourAgo, &twoHoursAgo, false},
+		{"ends in the future", &twoHoursAgo, &inTwoHours, false},
+		{"an end with no start means it started now, so an earlier end is inverted", nil, &twoHoursAgo, false},
+	} {
+		f := &fakeStore{userTZ: "UTC"}
+		_, err := workout.NewTestService(f).Create(ctx, me, workout.CreateInput{StartedAt: c.start, EndedAt: c.end})
+		if (err == nil) != c.ok {
+			t.Errorf("%s: create err = %v", c.name, err)
+		}
+		if c.ok && len(f.inserted) != 1 {
+			t.Errorf("%s: not stored", c.name)
+		}
+	}
+
+	// Editing only one end is judged against the other as it stands: the fake's workout started just now.
+	f := &fakeStore{userTZ: "UTC"}
+	s := workout.NewTestService(f)
+	if _, err := s.Update(ctx, me, uuid.New(), workout.UpdateInput{EndedAt: &twoHoursAgo}); err == nil {
+		t.Error("an end before the workout's start was accepted")
+	}
+	if _, err := s.Update(ctx, me, uuid.New(), workout.UpdateInput{StartedAt: &inTwoHours}); err == nil {
+		t.Error("a start in the future was accepted")
+	}
+	if _, err := s.Update(ctx, me, uuid.New(), workout.UpdateInput{StartedAt: &twoHoursAgo}); err != nil {
+		t.Errorf("moving the start earlier: %v", err)
 	}
 }

@@ -22,6 +22,8 @@ const (
 //	revert someone's edit      –       ✓         ✓
 //	merge a duplicate          –       ✓         ✓
 //	delete                     –       –         ✓
+//	set a chain from the list  ✓       ✓         ✓
+//	add, rename, delete chains –       ✓         ✓      (a moderator who sets an unlisted chain on a gym adds it)
 type Abilities struct {
 	Edit, Verify, Revert, Merge, Delete bool
 }

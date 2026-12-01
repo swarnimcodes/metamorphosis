@@ -82,7 +82,7 @@ func TestStatsOnlyWorkoutsWithLoggedSetsCount(t *testing.T) {
 	noContent(t, del(t, "/sets/"+set.Get("id").Str(), u.Token))
 
 	c := consistency(t, u.Token)
-	eq(t, "top-level field count", c.Len(), 6)
+	eq(t, "top-level field count", c.Len(), 7)
 	arrayLen(t, "days: "+c.String(), c.Get("days"), 1)
 	day, found := dayEntry(c, daysAgo(3))
 	isTrue(t, "the real workout day", found)
@@ -128,7 +128,7 @@ func TestStatsWeekStreaksFollowTheRules(t *testing.T) {
 	bench := exerciseBySlug(t, owner.Token, "bench-press")
 	logWeeks := func(token string, weeks ...int) {
 		for _, w := range weeks {
-			logWorkout(t, token, at(daysAgo(7*w), 12, 0), entry{exercise: bench, sets: []map[string]any{kg(40, 8)}})
+			logWorkout(t, token, at(daysAgo(7*w), 0, 0), entry{exercise: bench, sets: []map[string]any{kg(40, 8)}})
 		}
 	}
 	streak := func(token string) (int64, int64) {
@@ -207,6 +207,49 @@ func TestStatsConsistencyWindowIsMondayAlignedAndClamped(t *testing.T) {
 		wantFrom := monday.AddDate(0, 0, -7*(c.want-1))
 		eq(t, fmt.Sprintf("weeks=%s from", c.weeks), ymd(from), ymd(wantFrom))
 	}
+}
+
+func TestStatsConsistencyWindowsPageBackWithoutGapsOrOverlap(t *testing.T) {
+	t.Parallel()
+	u := newUser(t, "pager")
+	bench := exerciseBySlug(t, u.Token, "bench-press")
+	// Workouts 2, 15 and 40 days ago.
+	for _, n := range []int{2, 15, 40} {
+		logWorkout(t, u.Token, at(daysAgo(n), 9, 0), entry{exercise: bench, sets: []map[string]any{kg(40, 8)}})
+	}
+
+	window := func(weeks, back int) Val {
+		return ok(t, get(t, fmt.Sprintf("/stats/consistency?weeks=%d&back=%d", weeks, back), u.Token)).JSON
+	}
+	now := window(4, 0)
+	then := window(4, 4)
+	older := window(4, 8)
+
+	// Each window is four whole Monday-to-Sunday weeks, and they follow one another exactly.
+	for name, w := range map[string]Val{"now": now, "then": then, "older": older} {
+		from, to := parseDate(t, w.Get("from").Str()), parseDate(t, w.Get("to").Str())
+		eq(t, name+" starts on a Monday", from.Weekday(), time.Monday)
+		if name != "now" {
+			eq(t, name+" ends on a Sunday", to.Weekday(), time.Sunday)
+			eq(t, name+" is four weeks", int(to.Sub(from).Hours()/24)+1, 28)
+		}
+	}
+	eq(t, "then ends the day before now starts", ymd(parseDate(t, then.Get("to").Str()).AddDate(0, 0, 1)), ymd(parseDate(t, now.Get("from").Str())))
+	eq(t, "older ends the day before then starts", ymd(parseDate(t, older.Get("to").Str()).AddDate(0, 0, 1)), ymd(parseDate(t, then.Get("from").Str())))
+
+	// Totals are the window's own; each workout is in exactly one window.
+	total := func(w Val) int64 { return w.Get("totals").Get("workouts").Int() }
+	eq(t, "all three windows hold the three workouts", total(now)+total(then)+total(older)+total(window(4, 12)), int64(3))
+
+	// Streaks and the first day are over all history, whichever window is asked for.
+	str(t, "first day, now", now.Get("first_day"), ymd(daysAgo(40)))
+	str(t, "first day, paged", older.Get("first_day"), ymd(daysAgo(40)))
+	eq(t, "longest streak is not windowed", now.Get("streak").Get("longest_weeks").Int(), older.Get("streak").Get("longest_weeks").Int())
+
+	// Nonsense is clamped, not refused; nothing to show is an empty window, and no history has no first day.
+	status(t, get(t, "/stats/consistency?back=-3", u.Token), 200)
+	emptyArray(t, "far past", window(4, 5000).Get("days"))
+	null(t, "no history, no first day", ok(t, get(t, "/stats/consistency", newUser(t, "nohistory").Token)).Get("first_day"))
 }
 
 // ---- exercises list ----

@@ -18,8 +18,8 @@ select w.gym_id
  limit 1;
 
 -- name: InsertWorkout :one
-insert into workouts (user_id, title, gym_id, notes, started_at, timezone)
-values (@user_id, @title, @gym_id, @notes, coalesce(sqlc.narg('started_at')::timestamptz, now()), @timezone)
+insert into workouts (user_id, title, gym_id, notes, started_at, ended_at, timezone)
+values (@user_id, @title, @gym_id, @notes, coalesce(sqlc.narg('started_at')::timestamptz, now()), sqlc.narg('ended_at')::timestamptz, @timezone)
 returning id;
 
 -- name: GetWorkout :one

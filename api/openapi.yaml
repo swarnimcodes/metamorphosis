@@ -249,7 +249,7 @@ paths:
     get:
       operationId: listGymChains
       tags: [gyms]
-      summary: Chain names already in the directory, most used first (at most 100), for suggestions.
+      summary: The chain names a gym may have, most used first, for the gym forms.
       responses:
         "200":
           description: Chain names.
@@ -257,6 +257,75 @@ paths:
             application/json:
               schema: { type: array, items: { type: string } }
         "401": { $ref: "#/components/responses/Unauthorized" }
+  /gym-chains:
+    get:
+      operationId: listChainList
+      tags: [gyms]
+      summary: The chain list with how many gyms use each, A to Z.
+      responses:
+        "200":
+          description: The chains.
+          content:
+            application/json:
+              schema: { type: array, items: { $ref: "#/components/schemas/GymChain" } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+    post:
+      operationId: createGymChain
+      tags: [gyms]
+      summary: Adds a chain to the list (moderators and admins).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/GymChainName" }
+      responses:
+        "201":
+          description: The new chain.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/GymChain" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "409":
+          description: The chain is on the list already, in any capitalisation (code `chain_exists`).
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+  /gym-chains/{id}:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+    patch:
+      operationId: renameGymChain
+      tags: [gyms]
+      summary: Renames a chain on the list and on every gym that has it (moderators and admins).
+      description: Renaming to another chain on the list merges the two. The response is the chain that remains.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/GymChainName" }
+      responses:
+        "200":
+          description: The chain.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/GymChain" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+    delete:
+      operationId: deleteGymChain
+      tags: [gyms]
+      summary: Removes a chain no gym uses (moderators and admins).
+      responses:
+        "204": { description: Removed. }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409":
+          description: Gyms still use it (code `chain_in_use`).
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
   /gyms/{id}:
     parameters:
       - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
@@ -456,9 +525,10 @@ paths:
       operationId: getPersonConsistency
       tags: [social]
       summary: "A friend's activity calendar, for their profile's heatmap."
-      description: "The same calendar as `/stats/consistency`, for a friend (anyone else gets 404). Days are in the friend's own time zone. `weeks` is clamped to 1..104 (default 53)."
+      description: "The same calendar as `/stats/consistency`, for a friend (anyone else gets 404). Days are in the friend's own time zone. `weeks` is clamped to 1..104 (default 53); `back` moves the window back that many weeks, as there."
       parameters:
         - { name: weeks, in: query, required: false, schema: { type: integer, format: int64 } }
+        - { name: back, in: query, required: false, schema: { type: integer, format: int64 } }
       responses:
         "200":
           description: The calendar.
@@ -1020,9 +1090,13 @@ paths:
         A day is the calendar date in the workout's own time zone (the account's when the workout has none). Only
         workouts with a logged set count; warm-up sets are left out of sets and volume. The window starts on the
         Monday `weeks - 1` weeks before this week's Monday and ends today in the account's zone. `weeks` is clamped
-        to 1..104 (default 53).
+        to 1..104 (default 53). `back` (default 0) moves the window back that many whole weeks: the window then
+        ends on the Sunday `back` weeks before this week's, so asking for `back = weeks`, `2 * weeks`, ... gives the
+        windows before it with no gap or overlap. Totals are for the window; streaks and `first_day` are over all
+        history.
       parameters:
         - { name: weeks, in: query, required: false, schema: { type: integer, format: int64 } }
+        - { name: back, in: query, required: false, schema: { type: integer, format: int64 } }
       responses:
         "200":
           description: The calendar.
@@ -1255,6 +1329,18 @@ components:
       required: [verified]
       properties:
         verified: { type: boolean }
+    GymChain:
+      type: object
+      required: [id, name, gyms]
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        gyms: { type: integer, format: int32, description: How many gyms have this chain. }
+    GymChainName:
+      type: object
+      required: [name]
+      properties:
+        name: { type: string }
     GymMerge:
       type: object
       required: [into]
@@ -1522,7 +1608,8 @@ components:
         title: { type: string }
         gym_id: { type: string, format: uuid }
         notes: { type: string }
-        started_at: { type: string, format: date-time }
+        started_at: { type: string, format: date-time, description: Defaults to now. Not in the future. }
+        ended_at: { type: string, format: date-time, description: "Logs a workout that is already over, e.g. one forgotten earlier. Not before `started_at`, not in the future." }
         timezone: { type: string, description: An IANA zone the database knows. }
     WorkoutUpdate:
       type: object
@@ -1530,8 +1617,8 @@ components:
         title: { type: string }
         notes: { type: string }
         gym_id: { type: string, format: uuid }
-        started_at: { type: string, format: date-time }
-        ended_at: { type: string, format: date-time }
+        started_at: { type: string, format: date-time, description: Not in the future, and not after the workout's end. }
+        ended_at: { type: string, format: date-time, description: Not before the workout's start, and not in the future. }
     WorkoutExerciseCreate:
       type: object
       description: "`exercise_id` is required (the service answers 400 when it is missing)."
@@ -1601,11 +1688,12 @@ components:
         longest_weeks: { type: integer, format: int64 }
     ConsistencyResponse:
       type: object
-      required: [timezone, from, to, days, totals, streak]
+      required: [timezone, from, to, days, totals, streak, first_day]
       properties:
         timezone: { type: string }
         from: { type: string, format: date, description: Monday of the first week shown. }
-        to: { type: string, format: date, description: Today in the account's zone (inclusive). }
+        to: { type: string, format: date, description: "The last day shown (inclusive): today, or the Sunday ending a window moved back." }
+        first_day: { type: string, format: date, nullable: true, description: The earliest day with a workout over all history; null if there is none. }
         days: { type: array, items: { $ref: "#/components/schemas/ConsistencyDay" }, description: Only days with a workout, ascending. }
         totals: { $ref: "#/components/schemas/ConsistencyTotals" }
         streak: { $ref: "#/components/schemas/ConsistencyStreak" }

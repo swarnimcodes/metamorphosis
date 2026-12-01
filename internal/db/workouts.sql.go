@@ -207,8 +207,8 @@ func (q *Queries) InsertSet(ctx context.Context, arg InsertSetParams) (Set, erro
 }
 
 const insertWorkout = `-- name: InsertWorkout :one
-insert into workouts (user_id, title, gym_id, notes, started_at, timezone)
-values ($1, $2, $3, $4, coalesce($5::timestamptz, now()), $6)
+insert into workouts (user_id, title, gym_id, notes, started_at, ended_at, timezone)
+values ($1, $2, $3, $4, coalesce($5::timestamptz, now()), $6::timestamptz, $7)
 returning id
 `
 
@@ -218,6 +218,7 @@ type InsertWorkoutParams struct {
 	GymID     uuid.NullUUID `json:"gym_id"`
 	Notes     *string       `json:"notes"`
 	StartedAt *time.Time    `json:"started_at"`
+	EndedAt   *time.Time    `json:"ended_at"`
 	Timezone  *string       `json:"timezone"`
 }
 
@@ -228,6 +229,7 @@ func (q *Queries) InsertWorkout(ctx context.Context, arg InsertWorkoutParams) (u
 		arg.GymID,
 		arg.Notes,
 		arg.StartedAt,
+		arg.EndedAt,
 		arg.Timezone,
 	)
 	var id uuid.UUID

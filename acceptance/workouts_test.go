@@ -377,7 +377,7 @@ func TestWorkoutPatchAndListing(t *testing.T) {
 	str(t, "ended_at", p.Get("ended_at"), "2026-01-02T10:30:00Z")
 	// The end cannot precede the start.
 	errBody(t, patch(t, "/workouts/"+wid, u.Token, map[string]any{"ended_at": "2026-01-01T00:00:00Z"}), 400,
-		"invalid value (workouts_check)", "")
+		"ended_at can't be before started_at", "")
 	errBody(t, patch(t, "/workouts/"+wid, u.Token, map[string]any{"gym_id": newUUID()}), 400,
 		"referenced record does not exist (workouts_gym_id_fkey)", "")
 	errBody(t, patch(t, "/workouts/"+wid, u.Token, map[string]any{"ended_at": "garbage"}), 400, "", "")
@@ -428,4 +428,43 @@ func TestWorkoutTimezoneRecording(t *testing.T) {
 		t.Fatalf("the trigger should reject an unknown zone, got %q", out)
 	}
 	str(t, "timezone unchanged", ok(t, get(t, "/workouts/"+w.Get("id").Str(), u.Token)).Get("timezone"), "Europe/London")
+}
+
+func TestPastWorkoutsAreLoggedAndTheirTimesEdited(t *testing.T) {
+	t.Parallel()
+	u := newUser(t, "pastlogger")
+	start, end := daysAgo(9).Add(-2*time.Hour), daysAgo(9).Add(-time.Hour)
+
+	// A workout that is already over, logged in one call: it is finished, so no "resume" is offered for it.
+	w := created(t, post(t, "/workouts", u.Token, map[string]any{"started_at": start.Format(time.RFC3339), "ended_at": end.Format(time.RFC3339)}))
+	id := w.Get("id").Str()
+	isTrue(t, "finished", w.Get("ended_at").Str() != "")
+	eq(t, "its length", parseTime(t, w.Get("ended_at").Str()).Sub(parseTime(t, w.Get("started_at").Str())), time.Hour)
+
+	status(t, post(t, "/workouts", u.Token, map[string]any{"started_at": end.Format(time.RFC3339), "ended_at": start.Format(time.RFC3339)}), 400)
+	status(t, post(t, "/workouts", u.Token, map[string]any{"started_at": time.Now().Add(24 * time.Hour).Format(time.RFC3339)}), 400)
+	status(t, post(t, "/workouts", u.Token, map[string]any{"ended_at": start.Format(time.RFC3339)}), 400)
+
+	// Sets can be added to and edited on a finished workout.
+	bench := exerciseBySlug(t, u.Token, "bench-press")
+	we := created(t, post(t, "/workouts/"+id+"/exercises", u.Token, map[string]any{"exercise_id": bench, "tag_ids": []string{}}))
+	set := created(t, post(t, "/workout-exercises/"+we.Get("id").Str()+"/sets", u.Token, kg(40, 8)))
+	num(t, "set edited after the workout ended", ok(t, patch(t, "/sets/"+set.Get("id").Str(), u.Token, map[string]any{"weight_kg": 42.5})).Get("weight_kg"), 42.5)
+
+	// Times can be moved, one at a time, but never inverted or into the future.
+	later := end.Add(30 * time.Minute)
+	ok(t, patch(t, "/workouts/"+id, u.Token, map[string]any{"ended_at": later.Format(time.RFC3339)}))
+	errBody(t, patch(t, "/workouts/"+id, u.Token, map[string]any{"started_at": later.Add(time.Hour).Format(time.RFC3339)}), 400, "ended_at can't be before started_at", "")
+	status(t, patch(t, "/workouts/"+id, u.Token, map[string]any{"ended_at": time.Now().Add(48 * time.Hour).Format(time.RFC3339)}), 400)
+	got := ok(t, get(t, "/workouts/"+id, u.Token))
+	eq(t, "the end moved", parseTime(t, got.Get("ended_at").Str()).Unix(), later.Unix())
+}
+
+func parseTime(t *testing.T, s string) time.Time {
+	t.Helper()
+	v, err := time.Parse(time.RFC3339Nano, s)
+	if err != nil {
+		t.Fatalf("%q is not a timestamp: %v", s, err)
+	}
+	return v
 }

@@ -78,7 +78,7 @@ func TestConsistencyBuildsTheWindowAndStreaksOverAllHistory(t *testing.T) {
 		},
 		allDays: days("2020-01-01", "2020-01-08", "2020-01-15", "2020-01-22", "2026-11-03"),
 	}
-	c, err := stats.NewService(f).Consistency(context.Background(), uuid.New(), 12)
+	c, err := stats.NewService(f).Consistency(context.Background(), uuid.New(), 12, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -101,7 +101,7 @@ func TestConsistencyBuildsTheWindowAndStreaksOverAllHistory(t *testing.T) {
 
 func TestConsistencyClampsWeeks(t *testing.T) {
 	f := &fakeStore{tz: "UTC", today: day("2026-11-06")}
-	c, err := stats.NewService(f).Consistency(context.Background(), uuid.New(), 100000)
+	c, err := stats.NewService(f).Consistency(context.Background(), uuid.New(), 100000, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -113,7 +113,7 @@ func TestConsistencyClampsWeeks(t *testing.T) {
 func TestAnAccountThatIsGoneIsUnauthorized(t *testing.T) {
 	s := stats.NewService(&fakeStore{noUser: true})
 	ctx, u := context.Background(), uuid.New()
-	if _, err := s.Consistency(ctx, u, 1); kind(err) != domain.KindUnauthorized {
+	if _, err := s.Consistency(ctx, u, 1, 0); kind(err) != domain.KindUnauthorized {
 		t.Errorf("consistency: %v", err)
 	}
 	if _, err := s.LoggedExercises(ctx, u); kind(err) != domain.KindUnauthorized {

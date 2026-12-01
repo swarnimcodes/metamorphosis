@@ -28,6 +28,8 @@ type fakeStore struct {
 	edits     []db.InsertGymEditParams
 	listed    []db.ListGymEditsRow
 	chains    []string
+	listed2   []db.FindChainRow // the chain list, for FindChain
+	newChains []db.InsertChainParams
 	role      db.UserRole // zero value means an ordinary user
 	recent    int32
 	verified  []db.SetGymVerifiedParams
@@ -192,6 +194,36 @@ func (f *fakeStore) ListGymEdits(context.Context, db.ListGymEditsParams) ([]db.L
 }
 
 func (f *fakeStore) ListGymChains(context.Context, int32) ([]string, error) { return f.chains, nil }
+
+func (f *fakeStore) ListChainsWithCounts(context.Context) ([]db.ListChainsWithCountsRow, error) {
+	var out []db.ListChainsWithCountsRow
+	for _, c := range f.listed2 {
+		out = append(out, db.ListChainsWithCountsRow{ID: c.ID, Name: c.Name})
+	}
+	return out, nil
+}
+
+func (f *fakeStore) FindChain(_ context.Context, name string) (db.FindChainRow, error) {
+	for _, c := range f.listed2 {
+		if strings.EqualFold(c.Name, name) {
+			return c, nil
+		}
+	}
+	return db.FindChainRow{}, pgx.ErrNoRows
+}
+
+func (f *fakeStore) InsertChain(_ context.Context, a db.InsertChainParams) (db.InsertChainRow, error) {
+	f.newChains = append(f.newChains, a)
+	return db.InsertChainRow{ID: uuid.New(), Name: a.Name}, nil
+}
+
+func (f *fakeStore) LockChain(context.Context, uuid.UUID) (db.LockChainRow, error) {
+	return db.LockChainRow{}, pgx.ErrNoRows
+}
+func (f *fakeStore) RenameChain(context.Context, db.RenameChainParams) error     { return nil }
+func (f *fakeStore) MoveChainGyms(context.Context, db.MoveChainGymsParams) error { return nil }
+func (f *fakeStore) DeleteChain(context.Context, uuid.UUID) error                { return nil }
+func (f *fakeStore) CountChainGyms(context.Context, *string) (int32, error)      { return 0, nil }
 
 func (f *fakeStore) GymUserRole(context.Context, uuid.UUID) (db.UserRole, error) {
 	if f.role == "" {
@@ -569,5 +601,47 @@ func TestEmptySearchListsTheDirectoryInsteadOfSearching(t *testing.T) {
 		if f.listedAll.MaxRows != 7 || f.searched.Q != "" || f.searched.MaxRows != 0 {
 			t.Errorf("%q: listed %+v, searched %+v", q, f.listedAll, f.searched)
 		}
+	}
+}
+
+func TestChainMustBeOnTheListForUsersButStaffAddIt(t *testing.T) {
+	listed := []db.FindChainRow{{ID: uuid.New(), Name: "Cult"}}
+	ctx, me := context.Background(), uuid.New()
+
+	// A listed chain, however it is typed, is stored as the list spells it.
+	f := &fakeStore{listed2: listed}
+	if _, err := gym.NewTestService(f).Create(ctx, me, gym.NewGym{Name: ptr("G"), Chain: ptr("  cult "), Force: true}); err != nil {
+		t.Fatal(err)
+	}
+	if got := f.inserted[0].Chain; got == nil || *got != "Cult" {
+		t.Errorf("stored chain %v, want Cult", got)
+	}
+
+	// An ordinary user cannot invent one.
+	f = &fakeStore{listed2: listed}
+	_, err := gym.NewTestService(f).Create(ctx, me, gym.NewGym{Name: ptr("G"), Chain: ptr("Gold's Gym"), Force: true})
+	if err == nil || len(f.inserted) != 0 || len(f.newChains) != 0 {
+		t.Errorf("a user added an unlisted chain: err=%v inserted=%d chains=%d", err, len(f.inserted), len(f.newChains))
+	}
+
+	// A moderator can: it joins the list.
+	f = &fakeStore{listed2: listed, role: db.UserRoleModerator}
+	if _, err := gym.NewTestService(f).Create(ctx, me, gym.NewGym{Name: ptr("G"), Chain: ptr("Gold's Gym"), Force: true}); err != nil {
+		t.Fatal(err)
+	}
+	if len(f.newChains) != 1 || f.newChains[0].Name != "Gold's Gym" {
+		t.Errorf("new chains %+v", f.newChains)
+	}
+}
+
+func TestEditingOtherFieldsKeepsAnOldUnlistedChain(t *testing.T) {
+	id, me := uuid.New(), uuid.New()
+	f := &fakeStore{current: db.LockGymRow{ID: id, Name: "G", City: ptr("Pune"), Chain: ptr("Legacy Chain")}}
+	got, err := gym.NewTestService(f).Update(context.Background(), me, id, gym.Patch{City: ptr("Pune City"), Chain: ptr("Legacy Chain")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Chain == nil || *got.Chain != "Legacy Chain" {
+		t.Errorf("chain %v", got.Chain)
 	}
 }

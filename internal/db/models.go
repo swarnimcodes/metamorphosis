@@ -548,6 +548,14 @@ type Gym struct {
 	SearchNorm   *string       `json:"search_norm"`
 }
 
+// The chains a gym may belong to. Moderators and admins keep it; gyms.chain must name one.
+type GymChain struct {
+	ID        uuid.UUID     `json:"id"`
+	Name      string        `json:"name"`
+	CreatedBy uuid.NullUUID `json:"created_by"`
+	CreatedAt time.Time     `json:"created_at"`
+}
+
 // One row per saved edit of a gym: which fields changed, from what, to what, and by whom.
 type GymEdit struct {
 	ID        uuid.UUID     `json:"id"`
