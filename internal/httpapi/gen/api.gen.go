@@ -725,10 +725,13 @@ type ProgressNumberRecord struct {
 
 // ProgressPoint One session. A figure that does not apply to the exercise's kind is null.
 type ProgressPoint struct {
-	BestDistanceM  *float64           `json:"best_distance_m"`
-	BestDurationS  *int32             `json:"best_duration_s"`
-	BestE1rmKg     *float64           `json:"best_e1rm_kg"`
-	Date           openapi_types.Date `json:"date"`
+	BestDistanceM *float64           `json:"best_distance_m"`
+	BestDurationS *int32             `json:"best_duration_s"`
+	BestE1rmKg    *float64           `json:"best_e1rm_kg"`
+	Date          openapi_types.Date `json:"date"`
+
+	// SetList The session's working sets, in the order they were done.
+	SetList        []ProgressSet      `json:"set_list"`
 	Sets           int64              `json:"sets"`
 	TopReps        *int32             `json:"top_reps"`
 	TopWeightKg    *float64           `json:"top_weight_kg"`
@@ -759,6 +762,14 @@ type ProgressResponse struct {
 
 	// VariantKey Null when every variant is combined
 	VariantKey *string `json:"variant_key"`
+}
+
+// ProgressSet defines model for ProgressSet.
+type ProgressSet struct {
+	DistanceM *float64 `json:"distance_m"`
+	DurationS *int32   `json:"duration_s"`
+	Reps      *int32   `json:"reps"`
+	WeightKg  *float64 `json:"weight_kg"`
 }
 
 // RelationshipState defines model for RelationshipState.

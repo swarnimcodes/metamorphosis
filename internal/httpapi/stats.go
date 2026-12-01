@@ -107,6 +107,7 @@ func (a statsAPI) GetStatsExerciseProgress(ctx context.Context, req gen.GetStats
 			TopReps: pt.TopReps, TotalReps: pt.TotalReps,
 			BestDurationS: pt.BestDurationS, TotalDurationS: pt.TotalDurationS,
 			BestDistanceM: statsNumPtr(pt.BestDistanceM), TotalDistanceM: statsNumPtr(pt.TotalDistanceM),
+			SetList: progressSets(pt.SetList),
 		})
 	}
 	r := p.Records
@@ -118,6 +119,14 @@ func (a statsAPI) GetStatsExerciseProgress(ctx context.Context, req gen.GetStats
 			BestDurationS: statsCountRecord(r.BestDurationS), BestDistanceM: statsNumRecord(r.BestDistanceM),
 		},
 	}, nil
+}
+
+func progressSets(sets []stats.Set) []gen.ProgressSet {
+	out := make([]gen.ProgressSet, 0, len(sets))
+	for _, s := range sets {
+		out = append(out, gen.ProgressSet{WeightKg: statsNumPtr(s.Weight), Reps: s.Reps, DurationS: s.DurationS, DistanceM: statsNumPtr(s.DistanceM)})
+	}
+	return out
 }
 
 func firstDay(d *time.Time) *types.Date {
