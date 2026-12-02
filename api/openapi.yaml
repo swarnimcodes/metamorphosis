@@ -1563,7 +1563,7 @@ components:
     # >>> exercises
     Exercise:
       type: object
-      required: [id, slug, name, kind, status, suggested_tag_ids]
+      required: [id, slug, name, kind, status, suggested_tag_ids, variation_tag_ids]
       properties:
         id: { type: string, format: uuid }
         slug: { type: string, nullable: true }
@@ -1573,6 +1573,10 @@ components:
         suggested_tag_ids:
           type: array
           description: Variation tags the search query asked for (e.g. "preacher curl" suggests `preacher`).
+          items: { type: string, format: uuid }
+        variation_tag_ids:
+          type: array
+          description: The curated variations for this exercise, ordered by category then name. Empty when none are listed. A guide for the picker, not a restriction.
           items: { type: string, format: uuid }
     Tag:
       type: object

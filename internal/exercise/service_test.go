@@ -59,6 +59,7 @@ type fakeStore struct {
 	asked    []string
 	suggest  []db.ExercisesSuggestingTagsRow
 	links    []db.ExerciseVariationTag
+	curated  []db.ExerciseVariationTag
 	tagNames []db.TagNamesRow
 	maxRows  int32
 }
@@ -75,6 +76,15 @@ func (f *fakeStore) ExercisesSuggestingTags(context.Context, db.ExercisesSuggest
 
 func (f *fakeStore) ExerciseTagLinks(context.Context, db.ExerciseTagLinksParams) ([]db.ExerciseVariationTag, error) {
 	return f.links, nil
+}
+func (f *fakeStore) ExerciseVariationLinks(_ context.Context, ids []uuid.UUID) ([]db.ExerciseVariationTag, error) {
+	var out []db.ExerciseVariationTag
+	for _, l := range f.curated {
+		if slices.Contains(ids, l.ExerciseID) {
+			out = append(out, l)
+		}
+	}
+	return out, nil
 }
 func (f *fakeStore) TagNames(context.Context) ([]db.TagNamesRow, error) { return f.tagNames, nil }
 func (f *fakeStore) ListTags(context.Context) ([]db.ListTagsRow, error) { return nil, nil }

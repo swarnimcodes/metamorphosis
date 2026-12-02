@@ -41,6 +41,35 @@ func (q *Queries) ExerciseTagLinks(ctx context.Context, arg ExerciseTagLinksPara
 	return items, nil
 }
 
+const exerciseVariationLinks = `-- name: ExerciseVariationLinks :many
+select evt.exercise_id, evt.tag_id
+  from exercise_variation_tags evt
+  join variation_tags t on t.id = evt.tag_id
+ where evt.exercise_id = any($1::uuid[])
+ order by t.category, t.name
+`
+
+// The curated variations for each exercise, in the order the picker shows them.
+func (q *Queries) ExerciseVariationLinks(ctx context.Context, exerciseIds []uuid.UUID) ([]ExerciseVariationTag, error) {
+	rows, err := q.db.Query(ctx, exerciseVariationLinks, exerciseIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ExerciseVariationTag
+	for rows.Next() {
+		var i ExerciseVariationTag
+		if err := rows.Scan(&i.ExerciseID, &i.TagID); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const exercisesSuggestingTags = `-- name: ExercisesSuggestingTags :many
 select distinct e.id, e.slug, e.name, e.kind::text as kind, e.status::text as status, false as exact
   from exercises e

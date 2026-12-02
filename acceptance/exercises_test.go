@@ -43,7 +43,7 @@ func TestExerciseSearchShapeAndLimits(t *testing.T) {
 	list := ok(t, get(t, "/exercises", u.Token)).JSON
 	arrayLen(t, "default limit is 20", list, 20)
 	for _, e := range list.Arr() {
-		eq(t, "field count", e.Len(), 6)
+		eq(t, "field count", e.Len(), 7)
 		isTrue(t, "id is a uuid", uuidish(e.Get("id").Str()))
 		isTrue(t, "slug is a string", e.Get("slug").IsString())
 		isTrue(t, "name is a string", e.Get("name").IsString() && e.Get("name").Str() != "")
@@ -51,6 +51,7 @@ func TestExerciseSearchShapeAndLimits(t *testing.T) {
 			contains([]string{"weight_reps", "bodyweight_reps", "duration", "distance"}, e.Get("kind").Str()))
 		str(t, "status", e.Get("status"), "official")
 		emptyArray(t, "suggested_tag_ids", e.Get("suggested_tag_ids"))
+		isTrue(t, "variation_tag_ids is an array", e.Get("variation_tag_ids").IsArray())
 	}
 
 	// limit is clamped to 1..=50.
@@ -110,7 +111,7 @@ func TestTagsList(t *testing.T) {
 			str(t, "ez-bar category", tag.Get("category"), "equipment")
 		}
 		if tag.Get("slug").Str() == "preacher" {
-			str(t, "preacher category", tag.Get("category"), "equipment")
+			str(t, "preacher category", tag.Get("category"), "angle")
 		}
 	}
 }
@@ -363,3 +364,57 @@ func TestAddingAMergedExerciseLogsTheCanonicalOne(t *testing.T) {
 }
 
 var _ = url.QueryEscape
+
+func TestExercisesCarryTheirCuratedVariations(t *testing.T) {
+	t.Parallel()
+	u := newUser(t, "curated")
+	slugs := map[string]string{}
+	for _, tag := range ok(t, get(t, "/tags", u.Token)).JSON.Arr() {
+		slugs[tag.Get("id").Str()] = tag.Get("slug").Str()
+	}
+	listFor := func(q, slug string) []string {
+		for _, e := range search(t, u.Token, q).Arr() {
+			if e.Get("slug").Str() == slug {
+				var out []string
+				for _, id := range e.Get("variation_tag_ids").Arr() {
+					out = append(out, slugs[id.Str()])
+				}
+				return out
+			}
+		}
+		t.Fatalf("%q did not find %s", q, slug)
+		return nil
+	}
+
+	// Bicep Curl lists its variations, hammer among them.
+	curl := listFor("bicep%20curl", "bicep-curl")
+	for _, want := range []string{"hammer", "preacher", "dumbbell", "barbell", "ez-bar", "cable"} {
+		isTrue(t, "bicep curl lists "+want, contains(curl, want))
+	}
+	// An exercise's list does not include other exercises' variations.
+	isTrue(t, "bicep curl does not list the smith machine", !contains(curl, "smith-machine"))
+	isTrue(t, "bicep curl does not list v-bar", !contains(curl, "v-bar"))
+
+	// Hammer Curl is Bicep Curl + Hammer now: gone from search, still found by typing it.
+	for _, e := range search(t, u.Token, "hammer%20curl").Arr() {
+		isTrue(t, "hammer curl is retired", e.Get("slug").Str() != "hammer-curl")
+	}
+	r := search(t, u.Token, "hammer%20curl")
+	str(t, "hammer curl finds", r.Idx(0).Get("slug"), "bicep-curl")
+	var suggested []string
+	for _, id := range r.Idx(0).Get("suggested_tag_ids").Arr() {
+		suggested = append(suggested, slugs[id.Str()])
+	}
+	sameStrings(t, "hammer curl suggests", suggested, []string{"hammer"})
+
+	// The new exercises exist with lists of their own.
+	isTrue(t, "bulgarian split squat lists dumbbell", contains(listFor("bulgarian%20split%20squat", "bulgarian-split-squat"), "dumbbell"))
+	isTrue(t, "goblet squat lists kettlebell", contains(listFor("goblet%20squat", "goblet-squat"), "kettlebell"))
+
+	// An exercise with nothing listed carries an empty array, never null.
+	for _, e := range search(t, u.Token, "plank").Arr() {
+		if e.Get("slug").Str() == "plank" {
+			emptyArray(t, "plank variation_tag_ids", e.Get("variation_tag_ids"))
+		}
+	}
+}

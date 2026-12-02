@@ -24,7 +24,7 @@ const (
 	maxLimit     = 50
 )
 
-// Exercise is a search hit. SuggestedTagIDs is never nil.
+// Exercise is a search hit. SuggestedTagIDs and VariationTagIDs are never nil.
 type Exercise struct {
 	ID              uuid.UUID
 	Slug            *string
@@ -32,6 +32,9 @@ type Exercise struct {
 	Kind            string
 	Status          string
 	SuggestedTagIDs []uuid.UUID
+	// VariationTagIDs is the curated list of variations for this exercise, by category then name. Empty when the
+	// catalog lists none. It guides the picker; it is not a restriction.
+	VariationTagIDs []uuid.UUID
 }
 
 // Tag is a variation tag.
@@ -48,6 +51,7 @@ type Store interface {
 	SearchExercises(ctx context.Context, arg db.SearchExercisesParams) ([]db.SearchExercisesRow, error)
 	ExercisesSuggestingTags(ctx context.Context, arg db.ExercisesSuggestingTagsParams) ([]db.ExercisesSuggestingTagsRow, error)
 	ExerciseTagLinks(ctx context.Context, arg db.ExerciseTagLinksParams) ([]db.ExerciseVariationTag, error)
+	ExerciseVariationLinks(ctx context.Context, exerciseIds []uuid.UUID) ([]db.ExerciseVariationTag, error)
 	TagNames(ctx context.Context) ([]db.TagNamesRow, error)
 	ListTags(ctx context.Context) ([]db.ListTagsRow, error)
 }
@@ -71,7 +75,7 @@ func (h hit) exercise(tags []uuid.UUID) Exercise {
 	if tags == nil {
 		tags = []uuid.UUID{}
 	}
-	return Exercise{h.ID, h.Slug, h.Name, h.Kind, h.Status, tags}
+	return Exercise{h.ID, h.Slug, h.Name, h.Kind, h.Status, tags, []uuid.UUID{}}
 }
 
 func (s *Service) byName(ctx context.Context, user uuid.UUID, q string, limit int64) ([]hit, error) {
@@ -107,6 +111,31 @@ func (s *Service) suggesting(ctx context.Context, user uuid.UUID, tagIDs []uuid.
 // exact name or alias, tag words are stripped out and searched separately, so "preacher curl" finds Bicep Curl
 // with `preacher` suggested.
 func (s *Service) Search(ctx context.Context, user uuid.UUID, q string, limit *int64) ([]Exercise, error) {
+	found, err := s.search(ctx, user, q, limit)
+	if err != nil || len(found) == 0 {
+		return found, err
+	}
+	ids := make([]uuid.UUID, 0, len(found))
+	for _, e := range found {
+		ids = append(ids, e.ID)
+	}
+	links, err := s.store.ExerciseVariationLinks(ctx, ids)
+	if err != nil {
+		return nil, err
+	}
+	byExercise := make(map[uuid.UUID][]uuid.UUID, len(found))
+	for _, l := range links {
+		byExercise[l.ExerciseID] = append(byExercise[l.ExerciseID], l.TagID)
+	}
+	for i := range found {
+		if tags := byExercise[found[i].ID]; tags != nil {
+			found[i].VariationTagIDs = tags
+		}
+	}
+	return found, nil
+}
+
+func (s *Service) search(ctx context.Context, user uuid.UUID, q string, limit *int64) ([]Exercise, error) {
 	n := int64(defaultLimit)
 	if limit != nil {
 		n = min(max(*limit, 1), maxLimit)

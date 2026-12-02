@@ -50,6 +50,14 @@ select distinct e.id, e.slug, e.name, e.kind::text as kind, e.status::text as st
 select exercise_id, tag_id from exercise_variation_tags
  where exercise_id = any(@exercise_ids::uuid[]) and tag_id = any(@tag_ids::uuid[]);
 
+-- name: ExerciseVariationLinks :many
+-- The curated variations for each exercise, in the order the picker shows them.
+select evt.exercise_id, evt.tag_id
+  from exercise_variation_tags evt
+  join variation_tags t on t.id = evt.tag_id
+ where evt.exercise_id = any(@exercise_ids::uuid[])
+ order by t.category, t.name;
+
 -- name: TagNames :many
 select id, name from variation_tags;
 
