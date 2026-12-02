@@ -49,7 +49,7 @@ func (q *Queries) CountProgramDays(ctx context.Context, programID uuid.UUID) (in
 }
 
 const countPrograms = `-- name: CountPrograms :one
-select count(*) from programs where user_id = $1 and deleted_at is null
+select count(*) from programs where user_id = $1 and deleted_at is null and not is_template
 `
 
 func (q *Queries) CountPrograms(ctx context.Context, userID uuid.UUID) (int64, error) {
@@ -125,7 +125,7 @@ func (q *Queries) EndUserEnrollments(ctx context.Context, userID uuid.UUID) erro
 }
 
 const getProgram = `-- name: GetProgram :one
-select id, name, description, created_at, updated_at from programs
+select id, name, description, is_template, created_at, updated_at from programs
  where id = $1 and user_id = $2 and deleted_at is null
 `
 
@@ -138,6 +138,7 @@ type GetProgramRow struct {
 	ID          uuid.UUID `json:"id"`
 	Name        string    `json:"name"`
 	Description *string   `json:"description"`
+	IsTemplate  bool      `json:"is_template"`
 	CreatedAt   time.Time `json:"created_at"`
 	UpdatedAt   time.Time `json:"updated_at"`
 }
@@ -149,6 +150,36 @@ func (q *Queries) GetProgram(ctx context.Context, arg GetProgramParams) (GetProg
 		&i.ID,
 		&i.Name,
 		&i.Description,
+		&i.IsTemplate,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
+const getTemplate = `-- name: GetTemplate :one
+select id, name, description, is_template, created_at, updated_at from programs
+ where id = $1 and is_template and deleted_at is null
+`
+
+type GetTemplateRow struct {
+	ID          uuid.UUID `json:"id"`
+	Name        string    `json:"name"`
+	Description *string   `json:"description"`
+	IsTemplate  bool      `json:"is_template"`
+	CreatedAt   time.Time `json:"created_at"`
+	UpdatedAt   time.Time `json:"updated_at"`
+}
+
+// A template is readable by everyone.
+func (q *Queries) GetTemplate(ctx context.Context, id uuid.UUID) (GetTemplateRow, error) {
+	row := q.db.QueryRow(ctx, getTemplate, id)
+	var i GetTemplateRow
+	err := row.Scan(
+		&i.ID,
+		&i.Name,
+		&i.Description,
+		&i.IsTemplate,
 		&i.CreatedAt,
 		&i.UpdatedAt,
 	)
@@ -181,6 +212,29 @@ type InsertProgramParams struct {
 
 func (q *Queries) InsertProgram(ctx context.Context, arg InsertProgramParams) (uuid.UUID, error) {
 	row := q.db.QueryRow(ctx, insertProgram, arg.UserID, arg.Name, arg.Description)
+	var id uuid.UUID
+	err := row.Scan(&id)
+	return id, err
+}
+
+const insertProgramCopy = `-- name: InsertProgramCopy :one
+insert into programs (user_id, name, description, forked_from_id) values ($1, $2, $3, $4) returning id
+`
+
+type InsertProgramCopyParams struct {
+	UserID       uuid.UUID     `json:"user_id"`
+	Name         string        `json:"name"`
+	Description  *string       `json:"description"`
+	ForkedFromID uuid.NullUUID `json:"forked_from_id"`
+}
+
+func (q *Queries) InsertProgramCopy(ctx context.Context, arg InsertProgramCopyParams) (uuid.UUID, error) {
+	row := q.db.QueryRow(ctx, insertProgramCopy,
+		arg.UserID,
+		arg.Name,
+		arg.Description,
+		arg.ForkedFromID,
+	)
 	var id uuid.UUID
 	err := row.Scan(&id)
 	return id, err
@@ -248,6 +302,23 @@ type InsertProgramDayExerciseTagsParams struct {
 func (q *Queries) InsertProgramDayExerciseTags(ctx context.Context, arg InsertProgramDayExerciseTagsParams) error {
 	_, err := q.db.Exec(ctx, insertProgramDayExerciseTags, arg.ProgramDayExerciseID, arg.TagIds)
 	return err
+}
+
+const insertTemplate = `-- name: InsertTemplate :one
+insert into programs (user_id, name, description, is_template) values ($1, $2, $3, true) returning id
+`
+
+type InsertTemplateParams struct {
+	UserID      uuid.UUID `json:"user_id"`
+	Name        string    `json:"name"`
+	Description *string   `json:"description"`
+}
+
+func (q *Queries) InsertTemplate(ctx context.Context, arg InsertTemplateParams) (uuid.UUID, error) {
+	row := q.db.QueryRow(ctx, insertTemplate, arg.UserID, arg.Name, arg.Description)
+	var id uuid.UUID
+	err := row.Scan(&id)
+	return id, err
 }
 
 const lastDoneByDay = `-- name: LastDoneByDay :many
@@ -430,7 +501,7 @@ select p.id, p.name, p.description, p.updated_at,
           join program_days d on d.id = x.program_day_id and d.deleted_at is null
          where d.program_id = p.id and x.deleted_at is null)::bigint as exercise_count
   from programs p
- where p.user_id = $1 and p.deleted_at is null
+ where p.user_id = $1 and p.deleted_at is null and not p.is_template
  order by p.updated_at desc, p.id
 `
 
@@ -462,6 +533,53 @@ func (q *Queries) ListPrograms(ctx context.Context, userID uuid.UUID) ([]ListPro
 			&i.Description,
 			&i.UpdatedAt,
 			&i.Active,
+			&i.DayCount,
+			&i.ExerciseCount,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listTemplates = `-- name: ListTemplates :many
+select p.id, p.name, p.description, (p.user_id = $1)::bool as mine,
+       (select count(*) from program_days d where d.program_id = p.id and d.deleted_at is null)::bigint as day_count,
+       (select count(*) from program_day_exercises x
+          join program_days d on d.id = x.program_day_id and d.deleted_at is null
+         where d.program_id = p.id and x.deleted_at is null)::bigint as exercise_count
+  from programs p
+ where p.is_template and p.deleted_at is null
+ order by p.created_at, p.id
+`
+
+type ListTemplatesRow struct {
+	ID            uuid.UUID `json:"id"`
+	Name          string    `json:"name"`
+	Description   *string   `json:"description"`
+	Mine          bool      `json:"mine"`
+	DayCount      int64     `json:"day_count"`
+	ExerciseCount int64     `json:"exercise_count"`
+}
+
+func (q *Queries) ListTemplates(ctx context.Context, userID uuid.UUID) ([]ListTemplatesRow, error) {
+	rows, err := q.db.Query(ctx, listTemplates, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListTemplatesRow
+	for rows.Next() {
+		var i ListTemplatesRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Name,
+			&i.Description,
+			&i.Mine,
 			&i.DayCount,
 			&i.ExerciseCount,
 		); err != nil {
@@ -516,6 +634,17 @@ func (q *Queries) NextProgramDayPosition(ctx context.Context, programID uuid.UUI
 	return next_position, err
 }
 
+const programIsTemplate = `-- name: ProgramIsTemplate :one
+select is_template from programs where id = $1 and deleted_at is null
+`
+
+func (q *Queries) ProgramIsTemplate(ctx context.Context, id uuid.UUID) (bool, error) {
+	row := q.db.QueryRow(ctx, programIsTemplate, id)
+	var is_template bool
+	err := row.Scan(&is_template)
+	return is_template, err
+}
+
 const programOfDay = `-- name: ProgramOfDay :one
 select d.program_id from program_days d
   join programs p on p.id = d.program_id and p.user_id = $1 and p.deleted_at is null
@@ -555,6 +684,17 @@ func (q *Queries) ProgramOfDayExercise(ctx context.Context, arg ProgramOfDayExer
 	return program_id, err
 }
 
+const programUserRole = `-- name: ProgramUserRole :one
+select role from users where id = $1 and deleted_at is null
+`
+
+func (q *Queries) ProgramUserRole(ctx context.Context, id uuid.UUID) (UserRole, error) {
+	row := q.db.QueryRow(ctx, programUserRole, id)
+	var role UserRole
+	err := row.Scan(&role)
+	return role, err
+}
+
 const renameProgramDay = `-- name: RenameProgramDay :execrows
 update program_days set name = $1 where id = $2 and deleted_at is null
 `
@@ -570,6 +710,19 @@ func (q *Queries) RenameProgramDay(ctx context.Context, arg RenameProgramDayPara
 		return 0, err
 	}
 	return result.RowsAffected(), nil
+}
+
+const resolveOfficialExercise = `-- name: ResolveOfficialExercise :one
+select coalesce(merged_into_id, id)::uuid as exercise_id from exercises
+ where id = $1 and deleted_at is null and status = 'official'
+`
+
+// Follows a merge pointer, for exercises everyone can see: what a template may hold.
+func (q *Queries) ResolveOfficialExercise(ctx context.Context, id uuid.UUID) (uuid.UUID, error) {
+	row := q.db.QueryRow(ctx, resolveOfficialExercise, id)
+	var exercise_id uuid.UUID
+	err := row.Scan(&exercise_id)
+	return exercise_id, err
 }
 
 const setProgramDayExerciseTargets = `-- name: SetProgramDayExerciseTargets :exec

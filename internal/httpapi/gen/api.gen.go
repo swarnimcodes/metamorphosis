@@ -731,8 +731,11 @@ type Program struct {
 	Days        []ProgramDay       `json:"days"`
 	Description *string            `json:"description"`
 	Id          openapi_types.UUID `json:"id"`
-	Name        string             `json:"name"`
-	UpdatedAt   time.Time          `json:"updated_at"`
+
+	// IsTemplate Offered to everyone as a starting point; made and edited by an admin.
+	IsTemplate bool      `json:"is_template"`
+	Name       string    `json:"name"`
+	UpdatedAt  time.Time `json:"updated_at"`
 }
 
 // ProgramCreate defines model for ProgramCreate.
@@ -941,6 +944,24 @@ type RoleChange struct {
 
 // RoleChangeRole defines model for RoleChange.Role.
 type RoleChangeRole string
+
+// SplitTemplateSummary defines model for SplitTemplateSummary.
+type SplitTemplateSummary struct {
+	DayCount      int64              `json:"day_count"`
+	Description   *string            `json:"description"`
+	ExerciseCount int64              `json:"exercise_count"`
+	Id            openapi_types.UUID `json:"id"`
+
+	// Mine Whether the caller owns it, and so can edit or delete it.
+	Mine bool   `json:"mine"`
+	Name string `json:"name"`
+}
+
+// SplitTemplateUse defines model for SplitTemplateUse.
+type SplitTemplateUse struct {
+	// Follow Also follow the new split. Default false.
+	Follow *bool `json:"follow,omitempty"`
+}
 
 // StatsLoggedExercise defines model for StatsLoggedExercise.
 type StatsLoggedExercise struct {
@@ -1278,6 +1299,9 @@ type ListWorkoutsParams struct {
 // FinishWorkoutJSONBody defines parameters for FinishWorkout.
 type FinishWorkoutJSONBody = map[string]interface{}
 
+// CreateSplitTemplateJSONRequestBody defines body for CreateSplitTemplate for application/json ContentType.
+type CreateSplitTemplateJSONRequestBody = ProgramCreate
+
 // SetUserRoleJSONRequestBody defines body for SetUserRole for application/json ContentType.
 type SetUserRoleJSONRequestBody = RoleChange
 
@@ -1352,6 +1376,9 @@ type CreateReportJSONRequestBody = ReportCreate
 
 // UpdateSetJSONRequestBody defines body for UpdateSet for application/json ContentType.
 type UpdateSetJSONRequestBody = WorkoutSetUpdate
+
+// UseSplitTemplateJSONRequestBody defines body for UseSplitTemplate for application/json ContentType.
+type UseSplitTemplateJSONRequestBody = SplitTemplateUse
 
 // UpdateWorkoutExerciseJSONRequestBody defines body for UpdateWorkoutExercise for application/json ContentType.
 type UpdateWorkoutExerciseJSONRequestBody = WorkoutExerciseUpdate
@@ -1438,6 +1465,9 @@ type ServerInterface interface {
 	// GetActiveProgram The split the caller is following, when each of its days was last done, and the day to do next.
 	// (GET /active-program)
 	GetActiveProgram(w http.ResponseWriter, r *http.Request)
+	// CreateSplitTemplate Admins: starts an empty template, owned by the caller and edited like any split.
+	// (POST /admin/split-templates)
+	CreateSplitTemplate(w http.ResponseWriter, r *http.Request)
 	// ListAdminUsers People, for the role screen (admins only).
 	// (GET /admin/users)
 	ListAdminUsers(w http.ResponseWriter, r *http.Request, params ListAdminUsersParams)
@@ -1651,6 +1681,15 @@ type ServerInterface interface {
 	// UpdateSet Omitted fields are unchanged; `null` is unchanged too, except for `rir`, which `null` clears.
 	// (PATCH /sets/{id})
 	UpdateSet(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
+	// ListSplitTemplates The splits admins offer to everyone, in the order they were made.
+	// (GET /split-templates)
+	ListSplitTemplates(w http.ResponseWriter, r *http.Request)
+	// GetSplitTemplate One template with its days and exercises.
+	// (GET /split-templates/{id})
+	GetSplitTemplate(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
+	// UseSplitTemplate Copies a template into the caller's account as an ordinary split.
+	// (POST /split-templates/{id}/use)
+	UseSplitTemplate(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
 	// GetStatsConsistency Activity per local day over the last weeks weeks, and week streaks over all history.
 	// (GET /stats/consistency)
 	GetStatsConsistency(w http.ResponseWriter, r *http.Request, params GetStatsConsistencyParams)
@@ -1702,6 +1741,12 @@ type Unimplemented struct{}
 // GetActiveProgram The split the caller is following, when each of its days was last done, and the day to do next.
 // (GET /active-program)
 func (_ Unimplemented) GetActiveProgram(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// CreateSplitTemplate Admins: starts an empty template, owned by the caller and edited like any split.
+// (POST /admin/split-templates)
+func (_ Unimplemented) CreateSplitTemplate(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -2128,6 +2173,24 @@ func (_ Unimplemented) UpdateSet(w http.ResponseWriter, r *http.Request, id open
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
+// ListSplitTemplates The splits admins offer to everyone, in the order they were made.
+// (GET /split-templates)
+func (_ Unimplemented) ListSplitTemplates(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// GetSplitTemplate One template with its days and exercises.
+// (GET /split-templates/{id})
+func (_ Unimplemented) GetSplitTemplate(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// UseSplitTemplate Copies a template into the caller's account as an ordinary split.
+// (POST /split-templates/{id}/use)
+func (_ Unimplemented) UseSplitTemplate(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
 // GetStatsConsistency Activity per local day over the last weeks weeks, and week streaks over all history.
 // (GET /stats/consistency)
 func (_ Unimplemented) GetStatsConsistency(w http.ResponseWriter, r *http.Request, params GetStatsConsistencyParams) {
@@ -2224,6 +2287,20 @@ func (siw *ServerInterfaceWrapper) GetActiveProgram(w http.ResponseWriter, r *ht
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.GetActiveProgram(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// CreateSplitTemplate operation middleware
+func (siw *ServerInterfaceWrapper) CreateSplitTemplate(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.CreateSplitTemplate(w, r)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -4169,6 +4246,72 @@ func (siw *ServerInterfaceWrapper) UpdateSet(w http.ResponseWriter, r *http.Requ
 	handler.ServeHTTP(w, r)
 }
 
+// ListSplitTemplates operation middleware
+func (siw *ServerInterfaceWrapper) ListSplitTemplates(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListSplitTemplates(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetSplitTemplate operation middleware
+func (siw *ServerInterfaceWrapper) GetSplitTemplate(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", chi.URLParam(r, "id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetSplitTemplate(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// UseSplitTemplate operation middleware
+func (siw *ServerInterfaceWrapper) UseSplitTemplate(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", chi.URLParam(r, "id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.UseSplitTemplate(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // GetStatsConsistency operation middleware
 func (siw *ServerInterfaceWrapper) GetStatsConsistency(w http.ResponseWriter, r *http.Request) {
 
@@ -4924,6 +5067,18 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 	r.Group(func(r chi.Router) {
 		r.Post(options.BaseURL+"/program-days/{id}/start", wrapper.StartProgramDay)
 	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/split-templates", wrapper.ListSplitTemplates)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/split-templates/{id}", wrapper.GetSplitTemplate)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/split-templates/{id}/use", wrapper.UseSplitTemplate)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/admin/split-templates", wrapper.CreateSplitTemplate)
+	})
 
 	return r
 }
@@ -4983,6 +5138,70 @@ func (response GetActiveProgram404JSONResponse) VisitGetActiveProgramResponse(w 
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateSplitTemplateRequestObject struct {
+	Body *CreateSplitTemplateJSONRequestBody
+}
+
+type CreateSplitTemplateResponseObject interface {
+	VisitCreateSplitTemplateResponse(w http.ResponseWriter) error
+}
+
+type CreateSplitTemplate201JSONResponse Program
+
+func (response CreateSplitTemplate201JSONResponse) VisitCreateSplitTemplateResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(201)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateSplitTemplate400JSONResponse struct{ BadRequestJSONResponse }
+
+func (response CreateSplitTemplate400JSONResponse) VisitCreateSplitTemplateResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateSplitTemplate401JSONResponse struct{ UnauthorizedJSONResponse }
+
+func (response CreateSplitTemplate401JSONResponse) VisitCreateSplitTemplateResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateSplitTemplate403JSONResponse struct{ ForbiddenJSONResponse }
+
+func (response CreateSplitTemplate403JSONResponse) VisitCreateSplitTemplateResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -9337,6 +9556,184 @@ func (response UpdateSet404JSONResponse) VisitUpdateSetResponse(w http.ResponseW
 	return err
 }
 
+type ListSplitTemplatesRequestObject struct {
+}
+
+type ListSplitTemplatesResponseObject interface {
+	VisitListSplitTemplatesResponse(w http.ResponseWriter) error
+}
+
+type ListSplitTemplates200JSONResponse []SplitTemplateSummary
+
+func (response ListSplitTemplates200JSONResponse) VisitListSplitTemplatesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListSplitTemplates401JSONResponse struct{ UnauthorizedJSONResponse }
+
+func (response ListSplitTemplates401JSONResponse) VisitListSplitTemplatesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetSplitTemplateRequestObject struct {
+	Id openapi_types.UUID `json:"id"`
+}
+
+type GetSplitTemplateResponseObject interface {
+	VisitGetSplitTemplateResponse(w http.ResponseWriter) error
+}
+
+type GetSplitTemplate200JSONResponse Program
+
+func (response GetSplitTemplate200JSONResponse) VisitGetSplitTemplateResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetSplitTemplate400JSONResponse struct{ BadRequestJSONResponse }
+
+func (response GetSplitTemplate400JSONResponse) VisitGetSplitTemplateResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetSplitTemplate401JSONResponse struct{ UnauthorizedJSONResponse }
+
+func (response GetSplitTemplate401JSONResponse) VisitGetSplitTemplateResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetSplitTemplate404JSONResponse struct{ NotFoundJSONResponse }
+
+func (response GetSplitTemplate404JSONResponse) VisitGetSplitTemplateResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UseSplitTemplateRequestObject struct {
+	Id   openapi_types.UUID `json:"id"`
+	Body *UseSplitTemplateJSONRequestBody
+}
+
+type UseSplitTemplateResponseObject interface {
+	VisitUseSplitTemplateResponse(w http.ResponseWriter) error
+}
+
+type UseSplitTemplate201JSONResponse Program
+
+func (response UseSplitTemplate201JSONResponse) VisitUseSplitTemplateResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(201)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UseSplitTemplate400JSONResponse struct{ BadRequestJSONResponse }
+
+func (response UseSplitTemplate400JSONResponse) VisitUseSplitTemplateResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UseSplitTemplate401JSONResponse struct{ UnauthorizedJSONResponse }
+
+func (response UseSplitTemplate401JSONResponse) VisitUseSplitTemplateResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UseSplitTemplate404JSONResponse struct{ NotFoundJSONResponse }
+
+func (response UseSplitTemplate404JSONResponse) VisitUseSplitTemplateResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UseSplitTemplate409JSONResponse Error
+
+func (response UseSplitTemplate409JSONResponse) VisitUseSplitTemplateResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type GetStatsConsistencyRequestObject struct {
 	Params GetStatsConsistencyParams
 }
@@ -10126,6 +10523,9 @@ type StrictServerInterface interface {
 	// GetActiveProgram The split the caller is following, when each of its days was last done, and the day to do next.
 	// (GET /active-program)
 	GetActiveProgram(ctx context.Context, request GetActiveProgramRequestObject) (GetActiveProgramResponseObject, error)
+	// CreateSplitTemplate Admins: starts an empty template, owned by the caller and edited like any split.
+	// (POST /admin/split-templates)
+	CreateSplitTemplate(ctx context.Context, request CreateSplitTemplateRequestObject) (CreateSplitTemplateResponseObject, error)
 	// ListAdminUsers People, for the role screen (admins only).
 	// (GET /admin/users)
 	ListAdminUsers(ctx context.Context, request ListAdminUsersRequestObject) (ListAdminUsersResponseObject, error)
@@ -10339,6 +10739,15 @@ type StrictServerInterface interface {
 	// UpdateSet Omitted fields are unchanged; `null` is unchanged too, except for `rir`, which `null` clears.
 	// (PATCH /sets/{id})
 	UpdateSet(ctx context.Context, request UpdateSetRequestObject) (UpdateSetResponseObject, error)
+	// ListSplitTemplates The splits admins offer to everyone, in the order they were made.
+	// (GET /split-templates)
+	ListSplitTemplates(ctx context.Context, request ListSplitTemplatesRequestObject) (ListSplitTemplatesResponseObject, error)
+	// GetSplitTemplate One template with its days and exercises.
+	// (GET /split-templates/{id})
+	GetSplitTemplate(ctx context.Context, request GetSplitTemplateRequestObject) (GetSplitTemplateResponseObject, error)
+	// UseSplitTemplate Copies a template into the caller's account as an ordinary split.
+	// (POST /split-templates/{id}/use)
+	UseSplitTemplate(ctx context.Context, request UseSplitTemplateRequestObject) (UseSplitTemplateResponseObject, error)
 	// GetStatsConsistency Activity per local day over the last weeks weeks, and week streaks over all history.
 	// (GET /stats/consistency)
 	GetStatsConsistency(ctx context.Context, request GetStatsConsistencyRequestObject) (GetStatsConsistencyResponseObject, error)
@@ -10439,6 +10848,37 @@ func (sh *strictHandler) GetActiveProgram(w http.ResponseWriter, r *http.Request
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(GetActiveProgramResponseObject); ok {
 		if err := validResponse.VisitGetActiveProgramResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// CreateSplitTemplate operation middleware
+func (sh *strictHandler) CreateSplitTemplate(w http.ResponseWriter, r *http.Request) {
+	var request CreateSplitTemplateRequestObject
+
+	var body CreateSplitTemplateJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.CreateSplitTemplate(ctx, request.(CreateSplitTemplateRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "CreateSplitTemplate")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(CreateSplitTemplateResponseObject); ok {
+		if err := validResponse.VisitCreateSplitTemplateResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {
@@ -12437,6 +12877,92 @@ func (sh *strictHandler) UpdateSet(w http.ResponseWriter, r *http.Request, id op
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(UpdateSetResponseObject); ok {
 		if err := validResponse.VisitUpdateSetResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ListSplitTemplates operation middleware
+func (sh *strictHandler) ListSplitTemplates(w http.ResponseWriter, r *http.Request) {
+	var request ListSplitTemplatesRequestObject
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.ListSplitTemplates(ctx, request.(ListSplitTemplatesRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListSplitTemplates")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListSplitTemplatesResponseObject); ok {
+		if err := validResponse.VisitListSplitTemplatesResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetSplitTemplate operation middleware
+func (sh *strictHandler) GetSplitTemplate(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
+	var request GetSplitTemplateRequestObject
+
+	request.Id = id
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.GetSplitTemplate(ctx, request.(GetSplitTemplateRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetSplitTemplate")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetSplitTemplateResponseObject); ok {
+		if err := validResponse.VisitGetSplitTemplateResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// UseSplitTemplate operation middleware
+func (sh *strictHandler) UseSplitTemplate(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
+	var request UseSplitTemplateRequestObject
+
+	request.Id = id
+
+	var body UseSplitTemplateJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		if !errors.Is(err, io.EOF) {
+			sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+			return
+		}
+	} else {
+		request.Body = &body
+	}
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.UseSplitTemplate(ctx, request.(UseSplitTemplateRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "UseSplitTemplate")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(UseSplitTemplateResponseObject); ok {
+		if err := validResponse.VisitUseSplitTemplateResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

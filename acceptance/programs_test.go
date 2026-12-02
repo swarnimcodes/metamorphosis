@@ -38,7 +38,8 @@ func TestProgramLifecycleAndShape(t *testing.T) {
 	emptyArray(t, "no splits yet", ok(t, get(t, "/programs", u.Token)).JSON)
 
 	p := created(t, post(t, "/programs", u.Token, map[string]any{"name": "  Push Pull Legs  ", "description": "Six days"})).JSON
-	eq(t, "field count", p.Len(), 6)
+	eq(t, "field count", p.Len(), 7)
+	isTrue(t, "an own split is not a template", !p.Get("is_template").Bool())
 	isTrue(t, "id is a uuid", uuidish(p.Get("id").Str()))
 	str(t, "name trimmed", p.Get("name"), "Push Pull Legs")
 	str(t, "description", p.Get("description"), "Six days")
@@ -415,4 +416,108 @@ func TestAnEmptyDayStartsAnEmptyWorkout(t *testing.T) {
 	p = addDay(t, u.Token, p.Get("id").Str(), "Nothing")
 	w := created(t, post(t, "/program-days/"+p.Get("days").Idx(0).Get("id").Str()+"/start", u.Token, nil)).JSON
 	emptyArray(t, "exercises", w.Get("exercises"))
+}
+
+func templateIDs(list Val) []string { return strs(list, "id") }
+
+func TestSplitTemplatesAreMadeByAdminsAndCopiedByEveryone(t *testing.T) {
+	t.Parallel()
+	requireDB(t)
+	admin, user := roleUser(t, "tpladmin", "admin"), newUser(t, "tpluser")
+	name := "Tpl " + randLetters(8)
+	unauthorized(t, get(t, "/split-templates", ""))
+	errBody(t, post(t, "/admin/split-templates", user.Token, map[string]any{"name": name}), 403, "only admins can make templates", "forbidden")
+	status(t, post(t, "/admin/split-templates", admin.Token, map[string]any{"name": " "}), 400)
+
+	tpl := created(t, post(t, "/admin/split-templates", admin.Token, map[string]any{"name": name, "description": "Two days"})).JSON
+	eq(t, "field count", tpl.Len(), 7)
+	isTrue(t, "flagged as a template", tpl.Get("is_template").Bool())
+	id := tpl.Get("id").Str()
+
+	// It is edited like any split, by its owner, and holds catalog exercises only.
+	barbell, incline := tagBySlug(t, admin.Token, "barbell"), tagBySlug(t, admin.Token, "incline")
+	addDay(t, admin.Token, id, "Push")
+	p := addDay(t, admin.Token, id, "Pull")
+	push, pull := dayNamed(t, p, "Push").Get("id").Str(), dayNamed(t, p, "Pull").Get("id").Str()
+	addPlanned(t, admin.Token, push, map[string]any{
+		"exercise_id": exerciseBySlug(t, admin.Token, "bench-press"), "tag_ids": []string{barbell, incline},
+		"target_sets": 4, "rep_min": 5, "rep_max": 8, "notes": "pause",
+	})
+	addPlanned(t, admin.Token, pull, map[string]any{"exercise_id": exerciseBySlug(t, admin.Token, "lat-pulldown")})
+	private := sql(t, "insert into exercises (name, kind, status, created_by) values ('Mine "+randLetters(8)+"', 'weight_reps', 'user', '"+admin.ID+"') returning id")
+	errBody(t, post(t, "/program-days/"+push+"/exercises", admin.Token, map[string]any{"exercise_id": private}), 400, "unknown exercise", "")
+	notFound(t, get(t, "/programs/"+id, user.Token))
+
+	// A template is not in its owner's own list, but everyone can list and read it.
+	isTrue(t, "not among the admin's splits", !contains(templateIDs(ok(t, get(t, "/programs", admin.Token)).JSON), id))
+	var summary Val
+	for _, s := range ok(t, get(t, "/split-templates", user.Token)).JSON.Arr() {
+		if s.Get("id").Str() == id {
+			summary = s
+		}
+	}
+	eq(t, "summary field count", summary.Len(), 6)
+	isTrue(t, "mine for the owner", func() bool {
+		for _, s := range ok(t, get(t, "/split-templates", admin.Token)).JSON.Arr() {
+			if s.Get("id").Str() == id {
+				return s.Get("mine").Bool()
+			}
+		}
+		return false
+	}())
+	isTrue(t, "not mine for others", !summary.Get("mine").Bool())
+	str(t, "listed name", summary.Get("name"), name)
+	num(t, "day_count", summary.Get("day_count"), 2)
+	num(t, "exercise_count", summary.Get("exercise_count"), 2)
+	seen := ok(t, get(t, "/split-templates/"+id, user.Token)).JSON
+	arrayLen(t, "days", seen.Get("days"), 2)
+	notFound(t, get(t, "/split-templates/"+newUUID(), user.Token))
+	own := newProgram(t, user.Token, "Not a template")
+	notFound(t, get(t, "/split-templates/"+own.Get("id").Str(), user.Token))
+	notFound(t, post(t, "/split-templates/"+own.Get("id").Str()+"/use", user.Token, nil))
+
+	// Using it copies it: an ordinary split of the caller's, with everything filled in.
+	copyP := created(t, post(t, "/split-templates/"+id+"/use", user.Token, nil)).JSON
+	isTrue(t, "the copy is not a template", !copyP.Get("is_template").Bool())
+	str(t, "named like the template", copyP.Get("name"), name)
+	ex := dayNamed(t, copyP, "Push").Get("exercises").Idx(0)
+	str(t, "variations", ex.Get("variant_key"), "barbell+incline")
+	num(t, "sets", ex.Get("target_sets"), 4)
+	str(t, "notes", ex.Get("notes"), "pause")
+	sameStrings(t, "day order", strs(copyP.Get("days"), "name"), []string{"Push", "Pull"})
+	isTrue(t, "its own ids", copyP.Get("id").Str() != id && ex.Get("id").Str() != seen.Get("days").Idx(0).Get("exercises").Idx(0).Get("id").Str())
+	eq(t, "remembers where it came from", sql(t, "select forked_from_id from programs where id = '"+copyP.Get("id").Str()+"'"), id)
+	isTrue(t, "in the caller's list, not followed", func() bool {
+		for _, s := range ok(t, get(t, "/programs", user.Token)).JSON.Arr() {
+			if s.Get("id").Str() == copyP.Get("id").Str() {
+				return !s.Get("active").Bool()
+			}
+		}
+		return false
+	}())
+	notFound(t, get(t, "/active-program", user.Token))
+
+	// Changing the template later never reaches the copy; deleting it leaves copies alone.
+	ok(t, patch(t, "/program-days/"+push, admin.Token, map[string]any{"name": "Push (new)"}))
+	str(t, "copy unchanged", ok(t, get(t, "/programs/"+copyP.Get("id").Str(), user.Token)).Get("days").Idx(0).Get("name"), "Push")
+
+	// Following on the way in.
+	followed := created(t, post(t, "/split-templates/"+id+"/use", user.Token, map[string]any{"follow": true})).JSON
+	str(t, "now following the new copy", ok(t, get(t, "/active-program", user.Token)).Get("program").Get("id"), followed.Get("id").Str())
+
+	noContent(t, del(t, "/programs/"+id, admin.Token))
+	isTrue(t, "gone from the list", !contains(templateIDs(ok(t, get(t, "/split-templates", user.Token)).JSON), id))
+	notFound(t, get(t, "/split-templates/"+id, user.Token))
+	ok(t, get(t, "/programs/"+copyP.Get("id").Str(), user.Token))
+}
+
+func TestUsingATemplateRespectsTheSplitLimit(t *testing.T) {
+	t.Parallel()
+	admin, user := roleUser(t, "tpllimitadmin", "admin"), newUser(t, "tpllimit")
+	tpl := created(t, post(t, "/admin/split-templates", admin.Token, map[string]any{"name": "Limit " + randLetters(8)})).JSON
+	for i := 0; i < 20; i++ {
+		newProgram(t, user.Token, "Split")
+	}
+	errBody(t, post(t, "/split-templates/"+tpl.Get("id").Str()+"/use", user.Token, nil), 409, "you have as many splits as you can keep: delete one first", "too_many_programs")
+	noContent(t, del(t, "/programs/"+tpl.Get("id").Str(), admin.Token))
 }

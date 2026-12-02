@@ -39,7 +39,7 @@ func programWire(p program.Program) gen.Program {
 		days = append(days, gen.ProgramDay{Id: d.ID, Name: d.Name, Position: d.Position, Exercises: exs})
 	}
 	return gen.Program{
-		Id: p.ID, Name: p.Name, Description: p.Description, CreatedAt: p.CreatedAt, UpdatedAt: p.UpdatedAt, Days: days,
+		Id: p.ID, Name: p.Name, Description: p.Description, IsTemplate: p.IsTemplate, CreatedAt: p.CreatedAt, UpdatedAt: p.UpdatedAt, Days: days,
 	}
 }
 
@@ -191,4 +191,41 @@ func (a programsAPI) ClearProgramActive(ctx context.Context, req gen.ClearProgra
 		return nil, err
 	}
 	return gen.ClearProgramActive204Response{}, nil
+}
+
+func (a programsAPI) ListSplitTemplates(ctx context.Context, _ gen.ListSplitTemplatesRequestObject) (gen.ListSplitTemplatesResponseObject, error) {
+	rows, err := a.svc.Templates(ctx, userFrom(ctx))
+	if err != nil {
+		return nil, err
+	}
+	out := make(gen.ListSplitTemplates200JSONResponse, 0, len(rows))
+	for _, r := range rows {
+		out = append(out, gen.SplitTemplateSummary{Id: r.ID, Name: r.Name, Description: r.Description, Mine: r.Mine, DayCount: r.DayCount, ExerciseCount: r.ExerciseCount})
+	}
+	return out, nil
+}
+
+func (a programsAPI) GetSplitTemplate(ctx context.Context, req gen.GetSplitTemplateRequestObject) (gen.GetSplitTemplateResponseObject, error) {
+	p, err := a.svc.Template(ctx, req.Id)
+	if err != nil {
+		return nil, err
+	}
+	return gen.GetSplitTemplate200JSONResponse(programWire(p)), nil
+}
+
+func (a programsAPI) UseSplitTemplate(ctx context.Context, req gen.UseSplitTemplateRequestObject) (gen.UseSplitTemplateResponseObject, error) {
+	follow := req.Body != nil && req.Body.Follow != nil && *req.Body.Follow
+	p, err := a.svc.UseTemplate(ctx, userFrom(ctx), req.Id, follow)
+	if err != nil {
+		return nil, err
+	}
+	return gen.UseSplitTemplate201JSONResponse(programWire(p)), nil
+}
+
+func (a programsAPI) CreateSplitTemplate(ctx context.Context, req gen.CreateSplitTemplateRequestObject) (gen.CreateSplitTemplateResponseObject, error) {
+	p, err := a.svc.CreateTemplate(ctx, userFrom(ctx), req.Body.Name, req.Body.Description)
+	if err != nil {
+		return nil, err
+	}
+	return gen.CreateSplitTemplate201JSONResponse(programWire(p)), nil
 }

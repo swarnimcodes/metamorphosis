@@ -10,17 +10,17 @@ select p.id, p.name, p.description, p.updated_at,
           join program_days d on d.id = x.program_day_id and d.deleted_at is null
          where d.program_id = p.id and x.deleted_at is null)::bigint as exercise_count
   from programs p
- where p.user_id = @user_id and p.deleted_at is null
+ where p.user_id = @user_id and p.deleted_at is null and not p.is_template
  order by p.updated_at desc, p.id;
 
 -- name: CountPrograms :one
-select count(*) from programs where user_id = @user_id and deleted_at is null;
+select count(*) from programs where user_id = @user_id and deleted_at is null and not is_template;
 
 -- name: InsertProgram :one
 insert into programs (user_id, name, description) values (@user_id, @name, @description) returning id;
 
 -- name: GetProgram :one
-select id, name, description, created_at, updated_at from programs
+select id, name, description, is_template, created_at, updated_at from programs
  where id = @id and user_id = @user_id and deleted_at is null;
 
 -- name: LockProgram :one
@@ -150,3 +150,35 @@ select w.program_day_id::uuid as program_day_id, max(w.started_at)::timestamptz 
   join program_days d on d.id = w.program_day_id and d.program_id = @program_id and d.deleted_at is null
  where w.user_id = @user_id and w.deleted_at is null
  group by w.program_day_id;
+
+-- name: GetTemplate :one
+-- A template is readable by everyone.
+select id, name, description, is_template, created_at, updated_at from programs
+ where id = @id and is_template and deleted_at is null;
+
+-- name: ListTemplates :many
+select p.id, p.name, p.description, (p.user_id = @user_id)::bool as mine,
+       (select count(*) from program_days d where d.program_id = p.id and d.deleted_at is null)::bigint as day_count,
+       (select count(*) from program_day_exercises x
+          join program_days d on d.id = x.program_day_id and d.deleted_at is null
+         where d.program_id = p.id and x.deleted_at is null)::bigint as exercise_count
+  from programs p
+ where p.is_template and p.deleted_at is null
+ order by p.created_at, p.id;
+
+-- name: InsertTemplate :one
+insert into programs (user_id, name, description, is_template) values (@user_id, @name, @description, true) returning id;
+
+-- name: InsertProgramCopy :one
+insert into programs (user_id, name, description, forked_from_id) values (@user_id, @name, @description, @forked_from_id) returning id;
+
+-- name: ProgramIsTemplate :one
+select is_template from programs where id = @id and deleted_at is null;
+
+-- name: ProgramUserRole :one
+select role from users where id = @id and deleted_at is null;
+
+-- name: ResolveOfficialExercise :one
+-- Follows a merge pointer, for exercises everyone can see: what a template may hold.
+select coalesce(merged_into_id, id)::uuid as exercise_id from exercises
+ where id = @id and deleted_at is null and status = 'official';
