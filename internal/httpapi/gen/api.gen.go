@@ -298,6 +298,17 @@ func (e ListReportsParamsStatus) Valid() bool {
 	}
 }
 
+// ActiveProgram defines model for ActiveProgram.
+type ActiveProgram struct {
+	// Days Every day of the split, in order, with when it was last started as a workout.
+	Days []struct {
+		Id         openapi_types.UUID `json:"id"`
+		LastDoneAt *time.Time         `json:"last_done_at"`
+	} `json:"days"`
+	NextDayId *openapi_types.UUID `json:"next_day_id"`
+	Program   Program             `json:"program"`
+}
+
 // AdminUser defines model for AdminUser.
 type AdminUser struct {
 	DisplayName string             `json:"display_name"`
@@ -801,6 +812,8 @@ type ProgramLayout struct {
 
 // ProgramSummary defines model for ProgramSummary.
 type ProgramSummary struct {
+	// Active Whether this is the split the caller is following.
+	Active        bool               `json:"active"`
 	DayCount      int64              `json:"day_count"`
 	Description   *string            `json:"description"`
 	ExerciseCount int64              `json:"exercise_count"`
@@ -1316,6 +1329,9 @@ type RenameProgramDayJSONRequestBody = ProgramDayCreate
 // AddProgramExerciseJSONRequestBody defines body for AddProgramExercise for application/json ContentType.
 type AddProgramExerciseJSONRequestBody = ProgramExerciseCreate
 
+// StartProgramDayJSONRequestBody defines body for StartProgramDay for application/json ContentType.
+type StartProgramDayJSONRequestBody = WorkoutCreate
+
 // SetProgramExerciseTargetsJSONRequestBody defines body for SetProgramExerciseTargets for application/json ContentType.
 type SetProgramExerciseTargetsJSONRequestBody = ProgramExerciseTargets
 
@@ -1419,6 +1435,9 @@ func (t *GoogleSignIn200JSONResponseBody) UnmarshalJSON(b []byte) error {
 
 // ServerInterface represents all server handlers.
 type ServerInterface interface {
+	// GetActiveProgram The split the caller is following, when each of its days was last done, and the day to do next.
+	// (GET /active-program)
+	GetActiveProgram(w http.ResponseWriter, r *http.Request)
 	// ListAdminUsers People, for the role screen (admins only).
 	// (GET /admin/users)
 	ListAdminUsers(w http.ResponseWriter, r *http.Request, params ListAdminUsersParams)
@@ -1581,6 +1600,9 @@ type ServerInterface interface {
 	// AddProgramExercise Plans an exercise (with its variation tags and targets) at the end of a day.
 	// (POST /program-days/{id}/exercises)
 	AddProgramExercise(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
+	// StartProgramDay Starts a workout from a day of one of the caller's splits.
+	// (POST /program-days/{id}/start)
+	StartProgramDay(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
 	// DeleteProgramExercise Takes an exercise off its day.
 	// (DELETE /program-exercises/{id})
 	DeleteProgramExercise(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
@@ -1602,6 +1624,12 @@ type ServerInterface interface {
 	// UpdateProgram Omitted or null fields are left unchanged.
 	// (PATCH /programs/{id})
 	UpdateProgram(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
+	// ClearProgramActive Stops following this split. Nothing happens if it was not the one followed.
+	// (DELETE /programs/{id}/active)
+	ClearProgramActive(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
+	// SetProgramActive Follows this split, and stops following whichever was followed before.
+	// (PUT /programs/{id}/active)
+	SetProgramActive(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
 	// AddProgramDay Adds a day at the end.
 	// (POST /programs/{id}/days)
 	AddProgramDay(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
@@ -1670,6 +1698,12 @@ type ServerInterface interface {
 // Unimplemented server implementation that returns http.StatusNotImplemented for each endpoint.
 
 type Unimplemented struct{}
+
+// GetActiveProgram The split the caller is following, when each of its days was last done, and the day to do next.
+// (GET /active-program)
+func (_ Unimplemented) GetActiveProgram(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
 
 // ListAdminUsers People, for the role screen (admins only).
 // (GET /admin/users)
@@ -1994,6 +2028,12 @@ func (_ Unimplemented) AddProgramExercise(w http.ResponseWriter, r *http.Request
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
+// StartProgramDay Starts a workout from a day of one of the caller's splits.
+// (POST /program-days/{id}/start)
+func (_ Unimplemented) StartProgramDay(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
 // DeleteProgramExercise Takes an exercise off its day.
 // (DELETE /program-exercises/{id})
 func (_ Unimplemented) DeleteProgramExercise(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
@@ -2032,6 +2072,18 @@ func (_ Unimplemented) GetProgram(w http.ResponseWriter, r *http.Request, id ope
 // UpdateProgram Omitted or null fields are left unchanged.
 // (PATCH /programs/{id})
 func (_ Unimplemented) UpdateProgram(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// ClearProgramActive Stops following this split. Nothing happens if it was not the one followed.
+// (DELETE /programs/{id}/active)
+func (_ Unimplemented) ClearProgramActive(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// SetProgramActive Follows this split, and stops following whichever was followed before.
+// (PUT /programs/{id}/active)
+func (_ Unimplemented) SetProgramActive(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -2166,6 +2218,20 @@ type ServerInterfaceWrapper struct {
 }
 
 type MiddlewareFunc func(http.Handler) http.Handler
+
+// GetActiveProgram operation middleware
+func (siw *ServerInterfaceWrapper) GetActiveProgram(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetActiveProgram(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
 
 // ListAdminUsers operation middleware
 func (siw *ServerInterfaceWrapper) ListAdminUsers(w http.ResponseWriter, r *http.Request) {
@@ -3690,6 +3756,32 @@ func (siw *ServerInterfaceWrapper) AddProgramExercise(w http.ResponseWriter, r *
 	handler.ServeHTTP(w, r)
 }
 
+// StartProgramDay operation middleware
+func (siw *ServerInterfaceWrapper) StartProgramDay(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", chi.URLParam(r, "id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.StartProgramDay(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // DeleteProgramExercise operation middleware
 func (siw *ServerInterfaceWrapper) DeleteProgramExercise(w http.ResponseWriter, r *http.Request) {
 
@@ -3839,6 +3931,58 @@ func (siw *ServerInterfaceWrapper) UpdateProgram(w http.ResponseWriter, r *http.
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.UpdateProgram(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ClearProgramActive operation middleware
+func (siw *ServerInterfaceWrapper) ClearProgramActive(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", chi.URLParam(r, "id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ClearProgramActive(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// SetProgramActive operation middleware
+func (siw *ServerInterfaceWrapper) SetProgramActive(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", chi.URLParam(r, "id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.SetProgramActive(w, r, id)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -4768,6 +4912,18 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 	r.Group(func(r chi.Router) {
 		r.Put(options.BaseURL+"/program-exercises/{id}", wrapper.SetProgramExerciseTargets)
 	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/active-program", wrapper.GetActiveProgram)
+	})
+	r.Group(func(r chi.Router) {
+		r.Delete(options.BaseURL+"/programs/{id}/active", wrapper.ClearProgramActive)
+	})
+	r.Group(func(r chi.Router) {
+		r.Put(options.BaseURL+"/programs/{id}/active", wrapper.SetProgramActive)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/program-days/{id}/start", wrapper.StartProgramDay)
+	})
 
 	return r
 }
@@ -4781,6 +4937,55 @@ type NotFoundJSONResponse Error
 type TooManyRequestsJSONResponse Error
 
 type UnauthorizedJSONResponse Error
+
+type GetActiveProgramRequestObject struct {
+}
+
+type GetActiveProgramResponseObject interface {
+	VisitGetActiveProgramResponse(w http.ResponseWriter) error
+}
+
+type GetActiveProgram200JSONResponse ActiveProgram
+
+func (response GetActiveProgram200JSONResponse) VisitGetActiveProgramResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetActiveProgram401JSONResponse struct{ UnauthorizedJSONResponse }
+
+func (response GetActiveProgram401JSONResponse) VisitGetActiveProgramResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetActiveProgram404JSONResponse struct{ NotFoundJSONResponse }
+
+func (response GetActiveProgram404JSONResponse) VisitGetActiveProgramResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
 
 type ListAdminUsersRequestObject struct {
 	Params ListAdminUsersParams
@@ -8047,6 +8252,71 @@ func (response AddProgramExercise409JSONResponse) VisitAddProgramExerciseRespons
 	return err
 }
 
+type StartProgramDayRequestObject struct {
+	Id   openapi_types.UUID `json:"id"`
+	Body *StartProgramDayJSONRequestBody
+}
+
+type StartProgramDayResponseObject interface {
+	VisitStartProgramDayResponse(w http.ResponseWriter) error
+}
+
+type StartProgramDay201JSONResponse Workout
+
+func (response StartProgramDay201JSONResponse) VisitStartProgramDayResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(201)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type StartProgramDay400JSONResponse struct{ BadRequestJSONResponse }
+
+func (response StartProgramDay400JSONResponse) VisitStartProgramDayResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type StartProgramDay401JSONResponse struct{ UnauthorizedJSONResponse }
+
+func (response StartProgramDay401JSONResponse) VisitStartProgramDayResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type StartProgramDay404JSONResponse struct{ NotFoundJSONResponse }
+
+func (response StartProgramDay404JSONResponse) VisitStartProgramDayResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type DeleteProgramExerciseRequestObject struct {
 	Id openapi_types.UUID `json:"id"`
 }
@@ -8451,6 +8721,122 @@ func (response UpdateProgram401JSONResponse) VisitUpdateProgramResponse(w http.R
 type UpdateProgram404JSONResponse struct{ NotFoundJSONResponse }
 
 func (response UpdateProgram404JSONResponse) VisitUpdateProgramResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ClearProgramActiveRequestObject struct {
+	Id openapi_types.UUID `json:"id"`
+}
+
+type ClearProgramActiveResponseObject interface {
+	VisitClearProgramActiveResponse(w http.ResponseWriter) error
+}
+
+type ClearProgramActive204Response struct {
+}
+
+func (response ClearProgramActive204Response) VisitClearProgramActiveResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type ClearProgramActive400JSONResponse struct{ BadRequestJSONResponse }
+
+func (response ClearProgramActive400JSONResponse) VisitClearProgramActiveResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ClearProgramActive401JSONResponse struct{ UnauthorizedJSONResponse }
+
+func (response ClearProgramActive401JSONResponse) VisitClearProgramActiveResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ClearProgramActive404JSONResponse struct{ NotFoundJSONResponse }
+
+func (response ClearProgramActive404JSONResponse) VisitClearProgramActiveResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SetProgramActiveRequestObject struct {
+	Id openapi_types.UUID `json:"id"`
+}
+
+type SetProgramActiveResponseObject interface {
+	VisitSetProgramActiveResponse(w http.ResponseWriter) error
+}
+
+type SetProgramActive204Response struct {
+}
+
+func (response SetProgramActive204Response) VisitSetProgramActiveResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type SetProgramActive400JSONResponse struct{ BadRequestJSONResponse }
+
+func (response SetProgramActive400JSONResponse) VisitSetProgramActiveResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SetProgramActive401JSONResponse struct{ UnauthorizedJSONResponse }
+
+func (response SetProgramActive401JSONResponse) VisitSetProgramActiveResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SetProgramActive404JSONResponse struct{ NotFoundJSONResponse }
+
+func (response SetProgramActive404JSONResponse) VisitSetProgramActiveResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := json.NewEncoder(&buf).Encode(response); err != nil {
@@ -9737,6 +10123,9 @@ func (response FinishWorkout404JSONResponse) VisitFinishWorkoutResponse(w http.R
 
 // StrictServerInterface represents all server handlers.
 type StrictServerInterface interface {
+	// GetActiveProgram The split the caller is following, when each of its days was last done, and the day to do next.
+	// (GET /active-program)
+	GetActiveProgram(ctx context.Context, request GetActiveProgramRequestObject) (GetActiveProgramResponseObject, error)
 	// ListAdminUsers People, for the role screen (admins only).
 	// (GET /admin/users)
 	ListAdminUsers(ctx context.Context, request ListAdminUsersRequestObject) (ListAdminUsersResponseObject, error)
@@ -9899,6 +10288,9 @@ type StrictServerInterface interface {
 	// AddProgramExercise Plans an exercise (with its variation tags and targets) at the end of a day.
 	// (POST /program-days/{id}/exercises)
 	AddProgramExercise(ctx context.Context, request AddProgramExerciseRequestObject) (AddProgramExerciseResponseObject, error)
+	// StartProgramDay Starts a workout from a day of one of the caller's splits.
+	// (POST /program-days/{id}/start)
+	StartProgramDay(ctx context.Context, request StartProgramDayRequestObject) (StartProgramDayResponseObject, error)
 	// DeleteProgramExercise Takes an exercise off its day.
 	// (DELETE /program-exercises/{id})
 	DeleteProgramExercise(ctx context.Context, request DeleteProgramExerciseRequestObject) (DeleteProgramExerciseResponseObject, error)
@@ -9920,6 +10312,12 @@ type StrictServerInterface interface {
 	// UpdateProgram Omitted or null fields are left unchanged.
 	// (PATCH /programs/{id})
 	UpdateProgram(ctx context.Context, request UpdateProgramRequestObject) (UpdateProgramResponseObject, error)
+	// ClearProgramActive Stops following this split. Nothing happens if it was not the one followed.
+	// (DELETE /programs/{id}/active)
+	ClearProgramActive(ctx context.Context, request ClearProgramActiveRequestObject) (ClearProgramActiveResponseObject, error)
+	// SetProgramActive Follows this split, and stops following whichever was followed before.
+	// (PUT /programs/{id}/active)
+	SetProgramActive(ctx context.Context, request SetProgramActiveRequestObject) (SetProgramActiveResponseObject, error)
 	// AddProgramDay Adds a day at the end.
 	// (POST /programs/{id}/days)
 	AddProgramDay(ctx context.Context, request AddProgramDayRequestObject) (AddProgramDayResponseObject, error)
@@ -10022,6 +10420,30 @@ type strictHandler struct {
 	ssi         StrictServerInterface
 	middlewares []StrictMiddlewareFunc
 	options     StrictHTTPServerOptions
+}
+
+// GetActiveProgram operation middleware
+func (sh *strictHandler) GetActiveProgram(w http.ResponseWriter, r *http.Request) {
+	var request GetActiveProgramRequestObject
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.GetActiveProgram(ctx, request.(GetActiveProgramRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetActiveProgram")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetActiveProgramResponseObject); ok {
+		if err := validResponse.VisitGetActiveProgramResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
 }
 
 // ListAdminUsers operation middleware
@@ -11527,6 +11949,42 @@ func (sh *strictHandler) AddProgramExercise(w http.ResponseWriter, r *http.Reque
 	}
 }
 
+// StartProgramDay operation middleware
+func (sh *strictHandler) StartProgramDay(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
+	var request StartProgramDayRequestObject
+
+	request.Id = id
+
+	var body StartProgramDayJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		if !errors.Is(err, io.EOF) {
+			sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+			return
+		}
+	} else {
+		request.Body = &body
+	}
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.StartProgramDay(ctx, request.(StartProgramDayRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "StartProgramDay")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(StartProgramDayResponseObject); ok {
+		if err := validResponse.VisitStartProgramDayResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
 // DeleteProgramExercise operation middleware
 func (sh *strictHandler) DeleteProgramExercise(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
 	var request DeleteProgramExerciseRequestObject
@@ -11719,6 +12177,58 @@ func (sh *strictHandler) UpdateProgram(w http.ResponseWriter, r *http.Request, i
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(UpdateProgramResponseObject); ok {
 		if err := validResponse.VisitUpdateProgramResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ClearProgramActive operation middleware
+func (sh *strictHandler) ClearProgramActive(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
+	var request ClearProgramActiveRequestObject
+
+	request.Id = id
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.ClearProgramActive(ctx, request.(ClearProgramActiveRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ClearProgramActive")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ClearProgramActiveResponseObject); ok {
+		if err := validResponse.VisitClearProgramActiveResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// SetProgramActive operation middleware
+func (sh *strictHandler) SetProgramActive(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
+	var request SetProgramActiveRequestObject
+
+	request.Id = id
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.SetProgramActive(ctx, request.(SetProgramActiveRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "SetProgramActive")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(SetProgramActiveResponseObject); ok {
+		if err := validResponse.VisitSetProgramActiveResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

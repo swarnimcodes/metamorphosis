@@ -12,6 +12,20 @@ import (
 	"github.com/google/uuid"
 )
 
+const activeProgramID = `-- name: ActiveProgramID :one
+select e.program_id from program_enrollments e
+  join programs p on p.id = e.program_id and p.deleted_at is null
+ where e.user_id = $1 and e.ended_at is null
+`
+
+// The split the caller is following, if it still exists.
+func (q *Queries) ActiveProgramID(ctx context.Context, userID uuid.UUID) (uuid.UUID, error) {
+	row := q.db.QueryRow(ctx, activeProgramID, userID)
+	var program_id uuid.UUID
+	err := row.Scan(&program_id)
+	return program_id, err
+}
+
 const countProgramDayExercises = `-- name: CountProgramDayExercises :one
 select count(*) from program_day_exercises where program_day_id = $1 and deleted_at is null
 `
@@ -92,6 +106,24 @@ func (q *Queries) DeleteProgramDayExercises(ctx context.Context, programDayID uu
 	return err
 }
 
+const endProgramEnrollments = `-- name: EndProgramEnrollments :exec
+update program_enrollments set ended_at = now() where program_id = $1 and ended_at is null
+`
+
+func (q *Queries) EndProgramEnrollments(ctx context.Context, programID uuid.UUID) error {
+	_, err := q.db.Exec(ctx, endProgramEnrollments, programID)
+	return err
+}
+
+const endUserEnrollments = `-- name: EndUserEnrollments :exec
+update program_enrollments set ended_at = now() where user_id = $1 and ended_at is null
+`
+
+func (q *Queries) EndUserEnrollments(ctx context.Context, userID uuid.UUID) error {
+	_, err := q.db.Exec(ctx, endUserEnrollments, userID)
+	return err
+}
+
 const getProgram = `-- name: GetProgram :one
 select id, name, description, created_at, updated_at from programs
  where id = $1 and user_id = $2 and deleted_at is null
@@ -121,6 +153,20 @@ func (q *Queries) GetProgram(ctx context.Context, arg GetProgramParams) (GetProg
 		&i.UpdatedAt,
 	)
 	return i, err
+}
+
+const insertEnrollment = `-- name: InsertEnrollment :exec
+insert into program_enrollments (user_id, program_id) values ($1, $2)
+`
+
+type InsertEnrollmentParams struct {
+	UserID    uuid.UUID `json:"user_id"`
+	ProgramID uuid.UUID `json:"program_id"`
+}
+
+func (q *Queries) InsertEnrollment(ctx context.Context, arg InsertEnrollmentParams) error {
+	_, err := q.db.Exec(ctx, insertEnrollment, arg.UserID, arg.ProgramID)
+	return err
 }
 
 const insertProgram = `-- name: InsertProgram :one
@@ -202,6 +248,45 @@ type InsertProgramDayExerciseTagsParams struct {
 func (q *Queries) InsertProgramDayExerciseTags(ctx context.Context, arg InsertProgramDayExerciseTagsParams) error {
 	_, err := q.db.Exec(ctx, insertProgramDayExerciseTags, arg.ProgramDayExerciseID, arg.TagIds)
 	return err
+}
+
+const lastDoneByDay = `-- name: LastDoneByDay :many
+select w.program_day_id::uuid as program_day_id, max(w.started_at)::timestamptz as last_done_at
+  from workouts w
+  join program_days d on d.id = w.program_day_id and d.program_id = $1 and d.deleted_at is null
+ where w.user_id = $2 and w.deleted_at is null
+ group by w.program_day_id
+`
+
+type LastDoneByDayParams struct {
+	ProgramID uuid.UUID `json:"program_id"`
+	UserID    uuid.UUID `json:"user_id"`
+}
+
+type LastDoneByDayRow struct {
+	ProgramDayID uuid.UUID `json:"program_day_id"`
+	LastDoneAt   time.Time `json:"last_done_at"`
+}
+
+// When each day of a split was last started as a workout.
+func (q *Queries) LastDoneByDay(ctx context.Context, arg LastDoneByDayParams) ([]LastDoneByDayRow, error) {
+	rows, err := q.db.Query(ctx, lastDoneByDay, arg.ProgramID, arg.UserID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []LastDoneByDayRow
+	for rows.Next() {
+		var i LastDoneByDayRow
+		if err := rows.Scan(&i.ProgramDayID, &i.LastDoneAt); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const listProgramDayExercises = `-- name: ListProgramDayExercises :many
@@ -339,6 +424,7 @@ func (q *Queries) ListProgramDays(ctx context.Context, programID uuid.UUID) ([]L
 const listPrograms = `-- name: ListPrograms :many
 
 select p.id, p.name, p.description, p.updated_at,
+       exists (select 1 from program_enrollments e where e.program_id = p.id and e.ended_at is null) as active,
        (select count(*) from program_days d where d.program_id = p.id and d.deleted_at is null)::bigint as day_count,
        (select count(*) from program_day_exercises x
           join program_days d on d.id = x.program_day_id and d.deleted_at is null
@@ -353,6 +439,7 @@ type ListProgramsRow struct {
 	Name          string    `json:"name"`
 	Description   *string   `json:"description"`
 	UpdatedAt     time.Time `json:"updated_at"`
+	Active        bool      `json:"active"`
 	DayCount      int64     `json:"day_count"`
 	ExerciseCount int64     `json:"exercise_count"`
 }
@@ -374,6 +461,7 @@ func (q *Queries) ListPrograms(ctx context.Context, userID uuid.UUID) ([]ListPro
 			&i.Name,
 			&i.Description,
 			&i.UpdatedAt,
+			&i.Active,
 			&i.DayCount,
 			&i.ExerciseCount,
 		); err != nil {

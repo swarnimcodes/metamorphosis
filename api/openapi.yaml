@@ -1423,6 +1423,63 @@ paths:
         "400": { $ref: "#/components/responses/BadRequest" }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "404": { $ref: "#/components/responses/NotFound" }
+  /active-program:
+    get:
+      operationId: getActiveProgram
+      tags: [programs]
+      summary: "The split the caller is following, when each of its days was last done, and the day to do next."
+      description: "Answers 404 when the caller follows no split. `next_day_id` is the day after the one done most recently (the first day when none has been done): a default, not a rule."
+      responses:
+        "200":
+          description: The active split.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ActiveProgram" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /programs/{id}/active:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+    put:
+      operationId: setProgramActive
+      tags: [programs]
+      summary: "Follows this split, and stops following whichever was followed before."
+      responses:
+        "204": { description: Done. }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+    delete:
+      operationId: clearProgramActive
+      tags: [programs]
+      summary: "Stops following this split. Nothing happens if it was not the one followed."
+      responses:
+        "204": { description: Done. }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /program-days/{id}/start:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+    post:
+      operationId: startProgramDay
+      tags: [programs]
+      summary: "Starts a workout from a day of one of the caller's splits."
+      description: "The exercises on the day, with their variations, are added in order and the workout remembers the day. The body is the same as for starting any workout and may be empty."
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/WorkoutCreate" }
+      responses:
+        "201":
+          description: The new workout.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Workout" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
   # <<< programs
 
 components:
@@ -2071,12 +2128,13 @@ components:
     # >>> programs
     ProgramSummary:
       type: object
-      required: [id, name, description, updated_at, day_count, exercise_count]
+      required: [id, name, description, updated_at, active, day_count, exercise_count]
       properties:
         id: { type: string, format: uuid }
         name: { type: string }
         description: { type: string, nullable: true }
         updated_at: { type: string, format: date-time }
+        active: { type: boolean, description: "Whether this is the split the caller is following." }
         day_count: { type: integer, format: int64 }
         exercise_count: { type: integer, format: int64 }
     ProgramTag:
@@ -2166,4 +2224,19 @@ components:
             properties:
               id: { type: string, format: uuid }
               exercise_ids: { type: array, items: { type: string, format: uuid } }
+    ActiveProgram:
+      type: object
+      required: [program, days, next_day_id]
+      properties:
+        program: { $ref: "#/components/schemas/Program" }
+        days:
+          type: array
+          description: Every day of the split, in order, with when it was last started as a workout.
+          items:
+            type: object
+            required: [id, last_done_at]
+            properties:
+              id: { type: string, format: uuid }
+              last_done_at: { type: string, format: date-time, nullable: true }
+        next_day_id: { type: string, format: uuid, nullable: true }
     # <<< programs

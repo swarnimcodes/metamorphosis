@@ -56,6 +56,10 @@ type Store interface {
 	DeleteSet(ctx context.Context, arg db.DeleteSetParams) (int64, error)
 	LastWorkoutExercise(ctx context.Context, arg db.LastWorkoutExerciseParams) (db.LastWorkoutExerciseRow, error)
 	ListExerciseSets(ctx context.Context, workoutExerciseID uuid.UUID) ([]db.Set, error)
+	ProgramOfDay(ctx context.Context, arg db.ProgramOfDayParams) (uuid.UUID, error)
+	SetWorkoutProgramDay(ctx context.Context, arg db.SetWorkoutProgramDayParams) error
+	ListPlannedForDay(ctx context.Context, programDayID uuid.UUID) ([]db.ListPlannedForDayRow, error)
+	ListPlannedTagIDs(ctx context.Context, programDayID uuid.UUID) ([]db.ProgramDayExerciseTag, error)
 }
 
 var _ Store = (*db.Queries)(nil)
@@ -330,23 +334,36 @@ func validRir(v *int16) error {
 // Create starts a workout. Without a gym it starts where the caller last trained; the time zone is the device's, or
 // failing that the account's, so every new workout records the zone it happened in.
 func (s *Service) Create(ctx context.Context, user uuid.UUID, in CreateInput) (Workout, error) {
+	p, err := s.prepare(ctx, user, in)
+	if err != nil {
+		return Workout{}, err
+	}
+	id, err := s.store.InsertWorkout(ctx, p)
+	if err != nil {
+		return Workout{}, err
+	}
+	return s.Get(ctx, user, id)
+}
+
+// prepare checks a new workout's input and fills in what was left out: the zone, and the gym of the last workout.
+func (s *Service) prepare(ctx context.Context, user uuid.UUID, in CreateInput) (db.InsertWorkoutParams, error) {
 	if err := errors.Join(validText("title", in.Title, maxTitleChars), validText("notes", in.Notes, maxWorkoutNoteChars)); err != nil {
-		return Workout{}, firstError(err)
+		return db.InsertWorkoutParams{}, firstError(err)
 	}
 	var tz string
 	if in.Timezone != nil {
 		known, err := s.store.WorkoutTimezoneKnown(ctx, *in.Timezone)
 		if err != nil {
-			return Workout{}, err
+			return db.InsertWorkoutParams{}, err
 		}
 		if !known {
-			return Workout{}, domain.Invalid("unknown timezone")
+			return db.InsertWorkoutParams{}, domain.Invalid("unknown timezone")
 		}
 		tz = *in.Timezone
 	} else {
 		var err error
 		if tz, err = s.store.WorkoutUserTimezone(ctx, user); err != nil {
-			return Workout{}, notFound(err)
+			return db.InsertWorkoutParams{}, notFound(err)
 		}
 	}
 	start := time.Now()
@@ -354,21 +371,78 @@ func (s *Service) Create(ctx context.Context, user uuid.UUID, in CreateInput) (W
 		start = *in.StartedAt
 	}
 	if err := validTimes(start, in.EndedAt); err != nil {
-		return Workout{}, err
+		return db.InsertWorkoutParams{}, err
 	}
 	gym := nullUUID(in.GymID)
 	if !gym.Valid {
 		// The join in the query means a gym-less workout never matches, so one in between does not reset it.
 		last, err := s.store.WorkoutLastGym(ctx, user)
 		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
-			return Workout{}, err
+			return db.InsertWorkoutParams{}, err
 		}
 		if err == nil {
 			gym = last
 		}
 	}
-	id, err := s.store.InsertWorkout(ctx, db.InsertWorkoutParams{
+	return db.InsertWorkoutParams{
 		UserID: user, Title: in.Title, GymID: gym, Notes: in.Notes, StartedAt: in.StartedAt, EndedAt: in.EndedAt, Timezone: &tz,
+	}, nil
+}
+
+// StartFromDay starts a workout from a day of one of the caller's splits: the exercises on the day, with their
+// variations, are added in order, and the workout remembers the day. The workout is an ordinary one afterwards.
+// A planned exercise that was merged into another is added as the one it was merged into.
+func (s *Service) StartFromDay(ctx context.Context, user, dayID uuid.UUID, in CreateInput) (Workout, error) {
+	params, err := s.prepare(ctx, user, in)
+	if err != nil {
+		return Workout{}, err
+	}
+	var id uuid.UUID
+	err = s.tx(ctx, func(st Store) error {
+		if _, err := st.ProgramOfDay(ctx, db.ProgramOfDayParams{UserID: user, ID: dayID}); err != nil {
+			return notFound(err)
+		}
+		planned, err := st.ListPlannedForDay(ctx, dayID)
+		if err != nil {
+			return err
+		}
+		tagRows, err := st.ListPlannedTagIDs(ctx, dayID)
+		if err != nil {
+			return err
+		}
+		tags := map[uuid.UUID][]uuid.UUID{}
+		for _, t := range tagRows {
+			tags[t.ProgramDayExerciseID] = append(tags[t.ProgramDayExerciseID], t.TagID)
+		}
+		if id, err = st.InsertWorkout(ctx, params); err != nil {
+			return err
+		}
+		if err := st.SetWorkoutProgramDay(ctx, db.SetWorkoutProgramDayParams{ID: id, ProgramDayID: uuid.NullUUID{UUID: dayID, Valid: true}}); err != nil {
+			return err
+		}
+		position := int32(1)
+		for _, p := range planned {
+			exerciseID, err := st.ResolveWorkoutExercise(ctx, db.ResolveWorkoutExerciseParams{ID: p.ExerciseID, UserID: user})
+			if errors.Is(err, pgx.ErrNoRows) {
+				continue // no longer available to this person: leave it out
+			}
+			if err != nil {
+				return err
+			}
+			weID, err := st.InsertWorkoutExercise(ctx, db.InsertWorkoutExerciseParams{WorkoutID: id, ExerciseID: exerciseID, Position: position, Notes: p.Notes})
+			if err != nil {
+				return err
+			}
+			position++
+			tagIDs := tags[p.ID]
+			if tagIDs == nil {
+				tagIDs = []uuid.UUID{}
+			}
+			if err := st.InsertWorkoutExerciseTags(ctx, db.InsertWorkoutExerciseTagsParams{WorkoutExerciseID: weID, TagIds: tagIDs}); err != nil {
+				return err
+			}
+		}
+		return nil
 	})
 	if err != nil {
 		return Workout{}, err

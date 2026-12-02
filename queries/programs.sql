@@ -4,6 +4,7 @@
 
 -- name: ListPrograms :many
 select p.id, p.name, p.description, p.updated_at,
+       exists (select 1 from program_enrollments e where e.program_id = p.id and e.ended_at is null) as active,
        (select count(*) from program_days d where d.program_id = p.id and d.deleted_at is null)::bigint as day_count,
        (select count(*) from program_day_exercises x
           join program_days d on d.id = x.program_day_id and d.deleted_at is null
@@ -126,3 +127,26 @@ update program_days d set position = v.pos::int4
 update program_day_exercises x set program_day_id = v.day_id, position = v.pos
   from (select unnest(@ids::uuid[]) as id, unnest(@day_ids::uuid[]) as day_id, unnest(@positions::int4[]) as pos) v
  where x.id = v.id and x.deleted_at is null;
+
+-- name: ActiveProgramID :one
+-- The split the caller is following, if it still exists.
+select e.program_id from program_enrollments e
+  join programs p on p.id = e.program_id and p.deleted_at is null
+ where e.user_id = @user_id and e.ended_at is null;
+
+-- name: EndUserEnrollments :exec
+update program_enrollments set ended_at = now() where user_id = @user_id and ended_at is null;
+
+-- name: InsertEnrollment :exec
+insert into program_enrollments (user_id, program_id) values (@user_id, @program_id);
+
+-- name: EndProgramEnrollments :exec
+update program_enrollments set ended_at = now() where program_id = @program_id and ended_at is null;
+
+-- name: LastDoneByDay :many
+-- When each day of a split was last started as a workout.
+select w.program_day_id::uuid as program_day_id, max(w.started_at)::timestamptz as last_done_at
+  from workouts w
+  join program_days d on d.id = w.program_day_id and d.program_id = @program_id and d.deleted_at is null
+ where w.user_id = @user_id and w.deleted_at is null
+ group by w.program_day_id;

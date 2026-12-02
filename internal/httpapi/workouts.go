@@ -230,3 +230,16 @@ func (a workoutsAPI) DeleteSet(ctx context.Context, req gen.DeleteSetRequestObje
 	}
 	return gen.DeleteSet204Response{}, nil
 }
+
+// StartProgramDay starts a workout from a day of a split. The day's exercises are added by the workout service.
+func (a workoutsAPI) StartProgramDay(ctx context.Context, req gen.StartProgramDayRequestObject) (gen.StartProgramDayResponseObject, error) {
+	in := workout.CreateInput{}
+	if b := req.Body; b != nil {
+		in = workout.CreateInput{Title: b.Title, GymID: b.GymId, Notes: b.Notes, StartedAt: b.StartedAt, EndedAt: b.EndedAt, Timezone: b.Timezone}
+	}
+	w, err := a.svc.StartFromDay(ctx, userFrom(ctx), req.Id, in)
+	if err != nil {
+		return nil, err
+	}
+	return gen.StartProgramDay201JSONResponse(workoutFull(w)), nil
+}
