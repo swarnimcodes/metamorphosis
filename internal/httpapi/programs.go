@@ -2,8 +2,10 @@ package httpapi
 
 import (
 	"context"
+	"time"
 
 	"github.com/google/uuid"
+	openapi_types "github.com/oapi-codegen/runtime/types"
 
 	"github.com/smarniw/metamorphosis/internal/db"
 	"github.com/smarniw/metamorphosis/internal/domain"
@@ -49,7 +51,7 @@ func (a programsAPI) ListPrograms(ctx context.Context, _ gen.ListProgramsRequest
 	out := make(gen.ListPrograms200JSONResponse, 0, len(rows))
 	for _, r := range rows {
 		out = append(out, gen.ProgramSummary{
-			Id: r.ID, Name: r.Name, Description: r.Description, UpdatedAt: r.UpdatedAt, DayCount: r.DayCount, ExerciseCount: r.ExerciseCount,
+			Id: r.ID, Name: r.Name, Description: r.Description, UpdatedAt: r.UpdatedAt, Active: r.Active, DayCount: r.DayCount, ExerciseCount: r.ExerciseCount,
 		})
 	}
 	return out, nil
@@ -156,4 +158,37 @@ func (a programsAPI) SetProgramLayout(ctx context.Context, req gen.SetProgramLay
 		return nil, err
 	}
 	return gen.SetProgramLayout200JSONResponse(programWire(p)), nil
+}
+
+func (a programsAPI) GetActiveProgram(ctx context.Context, _ gen.GetActiveProgramRequestObject) (gen.GetActiveProgramResponseObject, error) {
+	plan, err := a.svc.ActivePlan(ctx, userFrom(ctx))
+	if err != nil {
+		return nil, err
+	}
+	out := gen.ActiveProgram{Program: programWire(plan.Program), NextDayId: plan.NextDayID}
+	out.Days = make([]struct {
+		Id         openapi_types.UUID `json:"id"`
+		LastDoneAt *time.Time         `json:"last_done_at"`
+	}, 0, len(plan.Days))
+	for _, d := range plan.Days {
+		out.Days = append(out.Days, struct {
+			Id         openapi_types.UUID `json:"id"`
+			LastDoneAt *time.Time         `json:"last_done_at"`
+		}{Id: d.ID, LastDoneAt: d.LastDoneAt})
+	}
+	return gen.GetActiveProgram200JSONResponse(out), nil
+}
+
+func (a programsAPI) SetProgramActive(ctx context.Context, req gen.SetProgramActiveRequestObject) (gen.SetProgramActiveResponseObject, error) {
+	if err := a.svc.Activate(ctx, userFrom(ctx), req.Id); err != nil {
+		return nil, err
+	}
+	return gen.SetProgramActive204Response{}, nil
+}
+
+func (a programsAPI) ClearProgramActive(ctx context.Context, req gen.ClearProgramActiveRequestObject) (gen.ClearProgramActiveResponseObject, error) {
+	if err := a.svc.Deactivate(ctx, userFrom(ctx), req.Id); err != nil {
+		return nil, err
+	}
+	return gen.ClearProgramActive204Response{}, nil
 }

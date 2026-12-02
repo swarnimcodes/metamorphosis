@@ -192,3 +192,16 @@ select we.id as workout_exercise_id, w.id as workout_id, w.started_at
 
 -- name: ListExerciseSets :many
 select * from sets where workout_exercise_id = @workout_exercise_id and deleted_at is null order by position, created_at;
+
+-- name: SetWorkoutProgramDay :exec
+update workouts set program_day_id = @program_day_id where id = @id;
+
+-- name: ListPlannedForDay :many
+select x.id, x.exercise_id, x.notes from program_day_exercises x
+ where x.program_day_id = @program_day_id and x.deleted_at is null
+ order by x.position, x.id;
+
+-- name: ListPlannedTagIDs :many
+select t.program_day_exercise_id, t.tag_id from program_day_exercise_tags t
+  join program_day_exercises x on x.id = t.program_day_exercise_id and x.deleted_at is null
+ where x.program_day_id = @program_day_id;

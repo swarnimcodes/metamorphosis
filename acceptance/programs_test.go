@@ -47,7 +47,8 @@ func TestProgramLifecycleAndShape(t *testing.T) {
 
 	list := ok(t, get(t, "/programs", u.Token)).JSON
 	arrayLen(t, "one split", list, 1)
-	eq(t, "summary field count", list.Idx(0).Len(), 6)
+	eq(t, "summary field count", list.Idx(0).Len(), 7)
+	isTrue(t, "not active yet", !list.Idx(0).Get("active").Bool())
 	num(t, "day_count", list.Idx(0).Get("day_count"), 0)
 	num(t, "exercise_count", list.Idx(0).Get("exercise_count"), 0)
 
@@ -284,4 +285,134 @@ func TestProgramLimits(t *testing.T) {
 	errBody(t, post(t, "/programs", u.Token, map[string]any{"name": "Twenty one"}), 409, "you have as many splits as you can keep: delete one first", "too_many_programs")
 	noContent(t, del(t, "/programs/"+id, u.Token))
 	newProgram(t, u.Token, "Room again")
+}
+
+// plannedDay makes a split with one day holding the given exercises, and returns the program and the day id.
+func plannedDay(t *testing.T, u User, name string, slugs ...string) (string, string) {
+	t.Helper()
+	p := newProgram(t, u.Token, name)
+	id := p.Get("id").Str()
+	p = addDay(t, u.Token, id, "Day")
+	day := p.Get("days").Idx(0).Get("id").Str()
+	for _, slug := range slugs {
+		addPlanned(t, u.Token, day, map[string]any{"exercise_id": exerciseBySlug(t, u.Token, slug)})
+	}
+	return id, day
+}
+
+func TestFollowingASplit(t *testing.T) {
+	t.Parallel()
+	u := newUser(t, "follower")
+	notFound(t, get(t, "/active-program", u.Token))
+	unauthorized(t, get(t, "/active-program", ""))
+
+	a, _ := plannedDay(t, u, "A", "squat")
+	b, _ := plannedDay(t, u, "B", "bench-press")
+	status(t, put(t, "/programs/"+a+"/active", u.Token, nil), 204)
+	plan := ok(t, get(t, "/active-program", u.Token)).JSON
+	eq(t, "field count", plan.Len(), 3)
+	str(t, "following A", plan.Get("program").Get("name"), "A")
+	arrayLen(t, "days", plan.Get("days"), 1)
+	eq(t, "day field count", plan.Get("days").Idx(0).Len(), 2)
+	null(t, "never done", plan.Get("days").Idx(0).Get("last_done_at"))
+
+	// One split is followed at a time.
+	status(t, put(t, "/programs/"+b+"/active", u.Token, nil), 204)
+	str(t, "now following B", ok(t, get(t, "/active-program", u.Token)).Get("program").Get("name"), "B")
+	list := ok(t, get(t, "/programs", u.Token)).JSON
+	active := 0
+	for _, p := range list.Arr() {
+		if p.Get("active").Bool() {
+			active++
+			str(t, "the active one", p.Get("name"), "B")
+		}
+	}
+	eq(t, "one active split", active, 1)
+
+	// Stopping a split that is not the followed one changes nothing; stopping the followed one clears it.
+	status(t, del(t, "/programs/"+a+"/active", u.Token), 204)
+	str(t, "still B", ok(t, get(t, "/active-program", u.Token)).Get("program").Get("name"), "B")
+	status(t, del(t, "/programs/"+b+"/active", u.Token), 204)
+	notFound(t, get(t, "/active-program", u.Token))
+
+	// Deleting the followed split stops following it.
+	status(t, put(t, "/programs/"+a+"/active", u.Token, nil), 204)
+	noContent(t, del(t, "/programs/"+a, u.Token))
+	notFound(t, get(t, "/active-program", u.Token))
+
+	// Someone else's split cannot be followed.
+	other := newUser(t, "other")
+	notFound(t, put(t, "/programs/"+b+"/active", other.Token, nil))
+	notFound(t, del(t, "/programs/"+b+"/active", other.Token))
+	notFound(t, get(t, "/active-program", other.Token))
+}
+
+func TestStartingAWorkoutFromADay(t *testing.T) {
+	t.Parallel()
+	requireDB(t)
+	u := newUser(t, "starter")
+	barbell, incline := tagBySlug(t, u.Token, "barbell"), tagBySlug(t, u.Token, "incline")
+	p := newProgram(t, u.Token, "Plan")
+	id := p.Get("id").Str()
+	addDay(t, u.Token, id, "Push")
+	p = addDay(t, u.Token, id, "Pull")
+	push, pull := dayNamed(t, p, "Push").Get("id").Str(), dayNamed(t, p, "Pull").Get("id").Str()
+	addPlanned(t, u.Token, push, map[string]any{"exercise_id": exerciseBySlug(t, u.Token, "bench-press"), "tag_ids": []string{barbell, incline}, "notes": "pause"})
+	addPlanned(t, u.Token, push, map[string]any{"exercise_id": exerciseBySlug(t, u.Token, "overhead-press")})
+	// A retired exercise is added as the one it was merged into.
+	addPlanned(t, u.Token, push, map[string]any{"exercise_id": sql(t, "select id from exercises where slug = 'hammer-curl'")})
+	addPlanned(t, u.Token, pull, map[string]any{"exercise_id": exerciseBySlug(t, u.Token, "lat-pulldown")})
+	status(t, put(t, "/programs/"+id+"/active", u.Token, nil), 204)
+
+	// Before anything is done, the first day is next.
+	plan := ok(t, get(t, "/active-program", u.Token)).JSON
+	str(t, "first day is next", plan.Get("next_day_id"), push)
+
+	w := created(t, post(t, "/program-days/"+push+"/start", u.Token, map[string]any{})).JSON
+	exs := w.Get("exercises")
+	arrayLen(t, "the day's exercises", exs, 3)
+	sameStrings(t, "in order", strs(exs, "exercise_name"), []string{"Bench Press", "Overhead Press", "Bicep Curl"})
+	str(t, "variations carried over", exs.Idx(0).Get("variant_key"), "barbell+incline")
+	arrayLen(t, "tags", exs.Idx(0).Get("tags"), 2)
+	str(t, "planned note carried over", exs.Idx(0).Get("notes"), "pause")
+	null(t, "other exercises have no note", exs.Idx(1).Get("notes"))
+	emptyArray(t, "no sets yet", exs.Idx(0).Get("sets"))
+	num(t, "positions", exs.Idx(2).Get("position"), 3)
+	null(t, "not finished", w.Get("ended_at"))
+	eq(t, "remembers the day", sql(t, "select program_day_id from workouts where id = '"+w.Get("id").Str()+"'"), push)
+
+	// It is an ordinary workout: it appears in history and can be finished.
+	ok(t, get(t, "/workouts/"+w.Get("id").Str(), u.Token))
+	ok(t, post(t, "/workouts/"+w.Get("id").Str()+"/finish", u.Token, map[string]any{}))
+
+	// The day after the one just done is next, and the day knows when it was done.
+	plan = ok(t, get(t, "/active-program", u.Token)).JSON
+	str(t, "next day", plan.Get("next_day_id"), pull)
+	isTrue(t, "push was done", plan.Get("days").Idx(0).Get("last_done_at").IsString())
+	null(t, "pull was not", plan.Get("days").Idx(1).Get("last_done_at"))
+	w2 := created(t, post(t, "/program-days/"+pull+"/start", u.Token, nil)).JSON
+	arrayLen(t, "pull exercises", w2.Get("exercises"), 1)
+	ok(t, post(t, "/workouts/"+w2.Get("id").Str()+"/finish", u.Token, map[string]any{}))
+	str(t, "wraps round", ok(t, get(t, "/active-program", u.Token)).Get("next_day_id"), push)
+
+	// A day can be started whatever is next, with the usual options.
+	w3 := created(t, post(t, "/program-days/"+push+"/start", u.Token, map[string]any{"title": "Heavy push", "timezone": "Asia/Kolkata"})).JSON
+	str(t, "title", w3.Get("title"), "Heavy push")
+	str(t, "timezone", w3.Get("timezone"), "Asia/Kolkata")
+	errBody(t, post(t, "/program-days/"+push+"/start", u.Token, map[string]any{"timezone": "Nowhere/Land"}), 400, "unknown timezone", "")
+
+	// Not someone else's day.
+	other := newUser(t, "intruder")
+	notFound(t, post(t, "/program-days/"+push+"/start", other.Token, map[string]any{}))
+	notFound(t, post(t, "/program-days/"+newUUID()+"/start", u.Token, map[string]any{}))
+	unauthorized(t, post(t, "/program-days/"+push+"/start", "", map[string]any{}))
+}
+
+func TestAnEmptyDayStartsAnEmptyWorkout(t *testing.T) {
+	t.Parallel()
+	u := newUser(t, "emptyday")
+	p := newProgram(t, u.Token, "Rest")
+	p = addDay(t, u.Token, p.Get("id").Str(), "Nothing")
+	w := created(t, post(t, "/program-days/"+p.Get("days").Idx(0).Get("id").Str()+"/start", u.Token, nil)).JSON
+	emptyArray(t, "exercises", w.Get("exercises"))
 }

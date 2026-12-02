@@ -63,6 +63,11 @@ type Store interface {
 	DeleteProgramDayExercise(ctx context.Context, id uuid.UUID) error
 	SetProgramDayPositions(ctx context.Context, arg db.SetProgramDayPositionsParams) error
 	SetProgramExercisePlacements(ctx context.Context, arg db.SetProgramExercisePlacementsParams) error
+	ActiveProgramID(ctx context.Context, userID uuid.UUID) (uuid.UUID, error)
+	EndUserEnrollments(ctx context.Context, userID uuid.UUID) error
+	InsertEnrollment(ctx context.Context, arg db.InsertEnrollmentParams) error
+	EndProgramEnrollments(ctx context.Context, programID uuid.UUID) error
+	LastDoneByDay(ctx context.Context, arg db.LastDoneByDayParams) ([]db.LastDoneByDayRow, error)
 }
 
 var _ Store = (*db.Queries)(nil)
@@ -86,6 +91,7 @@ type Summary struct {
 	Name          string
 	Description   *string
 	UpdatedAt     time.Time
+	Active        bool
 	DayCount      int64
 	ExerciseCount int64
 }
@@ -275,16 +281,105 @@ func (s *Service) Update(ctx context.Context, user, id uuid.UUID, newName, descr
 	return load(ctx, s.store, user, id)
 }
 
-// Delete removes a split.
+// Delete removes a split. If it was the one being followed, that ends too.
 func (s *Service) Delete(ctx context.Context, user, id uuid.UUID) error {
-	rows, err := s.store.DeleteProgram(ctx, db.DeleteProgramParams{ID: id, UserID: user})
+	return s.tx(ctx, func(st Store) error {
+		rows, err := st.DeleteProgram(ctx, db.DeleteProgramParams{ID: id, UserID: user})
+		if err != nil {
+			return err
+		}
+		if rows == 0 {
+			return domain.NotFound()
+		}
+		return st.EndProgramEnrollments(ctx, id)
+	})
+}
+
+// Activate makes a split the one being followed, ending whichever was before.
+func (s *Service) Activate(ctx context.Context, user, id uuid.UUID) error {
+	return s.tx(ctx, func(st Store) error {
+		if _, err := st.LockProgram(ctx, db.LockProgramParams{ID: id, UserID: user}); err != nil {
+			return notFound(err)
+		}
+		if err := st.EndUserEnrollments(ctx, user); err != nil {
+			return err
+		}
+		return st.InsertEnrollment(ctx, db.InsertEnrollmentParams{UserID: user, ProgramID: id})
+	})
+}
+
+// Deactivate stops following a split. Doing it for a split that is not the active one changes nothing.
+func (s *Service) Deactivate(ctx context.Context, user, id uuid.UUID) error {
+	return s.tx(ctx, func(st Store) error {
+		if _, err := st.LockProgram(ctx, db.LockProgramParams{ID: id, UserID: user}); err != nil {
+			return notFound(err)
+		}
+		return st.EndProgramEnrollments(ctx, id)
+	})
+}
+
+// DayStatus is when a day was last started as a workout.
+type DayStatus struct {
+	ID         uuid.UUID
+	LastDoneAt *time.Time
+}
+
+// Plan is the split being followed, with when each day was last done and the day to do next.
+type Plan struct {
+	Program   Program
+	Days      []DayStatus
+	NextDayID *uuid.UUID
+}
+
+// ActivePlan is the split the caller is following. It answers not found when they follow none.
+func (s *Service) ActivePlan(ctx context.Context, user uuid.UUID) (Plan, error) {
+	id, err := s.store.ActiveProgramID(ctx, user)
 	if err != nil {
-		return err
+		return Plan{}, notFound(err)
 	}
-	if rows == 0 {
-		return domain.NotFound()
+	p, err := load(ctx, s.store, user, id)
+	if err != nil {
+		return Plan{}, err
 	}
-	return nil
+	rows, err := s.store.LastDoneByDay(ctx, db.LastDoneByDayParams{ProgramID: id, UserID: user})
+	if err != nil {
+		return Plan{}, err
+	}
+	last := make(map[uuid.UUID]time.Time, len(rows))
+	for _, r := range rows {
+		last[r.ProgramDayID] = r.LastDoneAt
+	}
+	plan := Plan{Program: p, Days: make([]DayStatus, 0, len(p.Days)), NextDayID: NextDay(p.Days, last)}
+	for _, d := range p.Days {
+		st := DayStatus{ID: d.ID}
+		if t, ok := last[d.ID]; ok {
+			t := t
+			st.LastDoneAt = &t
+		}
+		plan.Days = append(plan.Days, st)
+	}
+	return plan, nil
+}
+
+// NextDay is the day after the one done most recently, wrapping round; the first day when none has been done.
+// It is only the default: someone can start any day.
+func NextDay(days []Day, last map[uuid.UUID]time.Time) *uuid.UUID {
+	if len(days) == 0 {
+		return nil
+	}
+	latest := -1
+	var latestAt time.Time
+	for i, d := range days {
+		t, ok := last[d.ID]
+		if !ok {
+			continue
+		}
+		if latest < 0 || t.After(latestAt) {
+			latest, latestAt = i, t
+		}
+	}
+	next := days[(latest+1)%len(days)].ID
+	return &next
 }
 
 // AddDay adds a day at the end.

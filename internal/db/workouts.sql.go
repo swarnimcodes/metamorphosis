@@ -361,6 +361,64 @@ func (q *Queries) ListExerciseSets(ctx context.Context, workoutExerciseID uuid.U
 	return items, nil
 }
 
+const listPlannedForDay = `-- name: ListPlannedForDay :many
+select x.id, x.exercise_id, x.notes from program_day_exercises x
+ where x.program_day_id = $1 and x.deleted_at is null
+ order by x.position, x.id
+`
+
+type ListPlannedForDayRow struct {
+	ID         uuid.UUID `json:"id"`
+	ExerciseID uuid.UUID `json:"exercise_id"`
+	Notes      *string   `json:"notes"`
+}
+
+func (q *Queries) ListPlannedForDay(ctx context.Context, programDayID uuid.UUID) ([]ListPlannedForDayRow, error) {
+	rows, err := q.db.Query(ctx, listPlannedForDay, programDayID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListPlannedForDayRow
+	for rows.Next() {
+		var i ListPlannedForDayRow
+		if err := rows.Scan(&i.ID, &i.ExerciseID, &i.Notes); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listPlannedTagIDs = `-- name: ListPlannedTagIDs :many
+select t.program_day_exercise_id, t.tag_id from program_day_exercise_tags t
+  join program_day_exercises x on x.id = t.program_day_exercise_id and x.deleted_at is null
+ where x.program_day_id = $1
+`
+
+func (q *Queries) ListPlannedTagIDs(ctx context.Context, programDayID uuid.UUID) ([]ProgramDayExerciseTag, error) {
+	rows, err := q.db.Query(ctx, listPlannedTagIDs, programDayID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ProgramDayExerciseTag
+	for rows.Next() {
+		var i ProgramDayExerciseTag
+		if err := rows.Scan(&i.ProgramDayExerciseID, &i.TagID); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listWorkoutExercises = `-- name: ListWorkoutExercises :many
 select we.id, we.exercise_id, e.name as exercise_name, e.kind, we.position, we.variant_key, we.superset_group, we.notes, we.weight_unit
   from workout_exercises we
@@ -670,6 +728,20 @@ func (q *Queries) SetWorkoutExerciseUnit(ctx context.Context, arg SetWorkoutExer
 		return 0, err
 	}
 	return result.RowsAffected(), nil
+}
+
+const setWorkoutProgramDay = `-- name: SetWorkoutProgramDay :exec
+update workouts set program_day_id = $1 where id = $2
+`
+
+type SetWorkoutProgramDayParams struct {
+	ProgramDayID uuid.NullUUID `json:"program_day_id"`
+	ID           uuid.UUID     `json:"id"`
+}
+
+func (q *Queries) SetWorkoutProgramDay(ctx context.Context, arg SetWorkoutProgramDayParams) error {
+	_, err := q.db.Exec(ctx, setWorkoutProgramDay, arg.ProgramDayID, arg.ID)
+	return err
 }
 
 const updateSet = `-- name: UpdateSet :one
