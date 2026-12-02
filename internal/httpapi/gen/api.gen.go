@@ -392,6 +392,9 @@ type Exercise struct {
 
 	// SuggestedTagIds Variation tags the search query asked for (e.g. "preacher curl" suggests `preacher`).
 	SuggestedTagIds []openapi_types.UUID `json:"suggested_tag_ids"`
+
+	// VariationTagIds The curated variations for this exercise, ordered by category then name. Empty when none are listed. A guide for the picker, not a restriction.
+	VariationTagIds []openapi_types.UUID `json:"variation_tag_ids"`
 }
 
 // FriendRequests defines model for FriendRequests.

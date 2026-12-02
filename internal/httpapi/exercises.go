@@ -33,7 +33,7 @@ func (a exercisesAPI) SearchExercises(ctx context.Context, req gen.SearchExercis
 			tags = []uuid.UUID{}
 		}
 		out = append(out, gen.Exercise{
-			Id: e.ID, Slug: e.Slug, Name: e.Name, Kind: e.Kind, Status: e.Status, SuggestedTagIds: tags,
+			Id: e.ID, Slug: e.Slug, Name: e.Name, Kind: e.Kind, Status: e.Status, SuggestedTagIds: tags, VariationTagIds: e.VariationTagIDs,
 		})
 	}
 	return out, nil
