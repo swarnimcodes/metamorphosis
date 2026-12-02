@@ -504,7 +504,7 @@ type ExerciseMuscle struct {
 	Role          MuscleRole `json:"role"`
 }
 
-// Optional: tags suggested in the UI for an exercise. Not a restriction.
+// The curated variations for an exercise: what the picker offers first. A guide for the UI, not a restriction: any tag may still be logged on any exercise.
 type ExerciseVariationTag struct {
 	ExerciseID uuid.UUID `json:"exercise_id"`
 	TagID      uuid.UUID `json:"tag_id"`
