@@ -1553,6 +1553,91 @@ paths:
         "400": { $ref: "#/components/responses/BadRequest" }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
+  /programs/{id}/export:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+    get:
+      operationId: exportProgram
+      tags: [programs]
+      summary: "One of the caller's splits as a file that can be imported into any account."
+      description: "Exercises and variations are named by their stable slugs. An exercise the owner made themselves has a null slug: it is in the file for reading and left out on import."
+      responses:
+        "200":
+          description: The split file.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SplitDocument" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /programs/import:
+    post:
+      operationId: importProgram
+      tags: [programs]
+      summary: "Makes a new split of the caller's from a split file."
+      description: |
+        The file must be a Metamorph split (`format` `metamorph.split`, `version` 1) with 1 to 14 days, up to 30
+        exercises a day, and sets and reps in range; anything else answers 400 with what is wrong. Exercises and
+        variations are found by slug. One that is not in the catalog, or was the exporter's own, is left out and
+        named in `skipped`. Counts toward the 20 splits an account can keep (409 `too_many_programs`).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/SplitDocument" }
+      responses:
+        "201":
+          description: The new split, and what was left out.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SplitImportResult" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "409":
+          description: Clashes with the account as it is now (see `code`).
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+  /people/{id}/active-program:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+    get:
+      operationId: getPersonActiveProgram
+      tags: [social]
+      summary: "The split a friend is following, with its days and exercises."
+      description: "Seen like their workouts: friends only, and nothing for a stranger or someone who blocked the caller. Answers 404 when they follow none."
+      responses:
+        "200":
+          description: Their active split.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Program" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /people/{id}/active-program/copy:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+    post:
+      operationId: copyPersonActiveProgram
+      tags: [social]
+      summary: "Copies the split a friend is following into the caller's account."
+      description: "An ordinary split of the caller's afterwards. Their own exercises are left out. Counts toward the 20 splits an account can keep (409 `too_many_programs`)."
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/SplitTemplateUse" }
+      responses:
+        "201":
+          description: The caller's new split.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Program" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409":
+          description: Clashes with the account as it is now (see `code`).
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
   # <<< programs
 
 components:
@@ -2327,4 +2412,38 @@ components:
       type: object
       properties:
         follow: { type: boolean, description: "Also follow the new split. Default false." }
+    SplitDocument:
+      type: object
+      required: [format, version, name, description, days]
+      properties:
+        format: { type: string, description: "Always `metamorph.split`." }
+        version: { type: integer, description: "The file format version: 1." }
+        name: { type: string }
+        description: { type: string, nullable: true }
+        days:
+          type: array
+          items:
+            type: object
+            required: [name, exercises]
+            properties:
+              name: { type: string }
+              exercises:
+                type: array
+                items:
+                  type: object
+                  required: [slug, name, tags, target_sets, rep_min, rep_max, notes]
+                  properties:
+                    slug: { type: string, nullable: true, description: "The catalog exercise's stable name; null for one its owner made themselves." }
+                    name: { type: string, description: "For reading; the slug decides what is imported." }
+                    tags: { type: array, items: { type: string }, description: "Variation slugs." }
+                    target_sets: { type: integer, format: int32, nullable: true }
+                    rep_min: { type: integer, format: int32, nullable: true }
+                    rep_max: { type: integer, format: int32, nullable: true }
+                    notes: { type: string, nullable: true }
+    SplitImportResult:
+      type: object
+      required: [program, skipped]
+      properties:
+        program: { $ref: "#/components/schemas/Program" }
+        skipped: { type: array, items: { type: string }, description: "What was left out and why, in plain words." }
     # <<< programs

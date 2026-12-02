@@ -361,7 +361,7 @@ func (q *Queries) LastDoneByDay(ctx context.Context, arg LastDoneByDayParams) ([
 }
 
 const listProgramDayExercises = `-- name: ListProgramDayExercises :many
-select x.id, x.program_day_id, x.exercise_id, e.name as exercise_name, e.kind::text as kind, x.position,
+select x.id, x.program_day_id, x.exercise_id, e.name as exercise_name, e.slug as exercise_slug, e.kind::text as kind, x.position,
        x.variant_key, x.target_sets, x.rep_min, x.rep_max, x.notes
   from program_day_exercises x
   join program_days d on d.id = x.program_day_id and d.deleted_at is null
@@ -375,6 +375,7 @@ type ListProgramDayExercisesRow struct {
 	ProgramDayID uuid.UUID `json:"program_day_id"`
 	ExerciseID   uuid.UUID `json:"exercise_id"`
 	ExerciseName string    `json:"exercise_name"`
+	ExerciseSlug *string   `json:"exercise_slug"`
 	Kind         string    `json:"kind"`
 	Position     int32     `json:"position"`
 	VariantKey   string    `json:"variant_key"`
@@ -398,6 +399,7 @@ func (q *Queries) ListProgramDayExercises(ctx context.Context, programID uuid.UU
 			&i.ProgramDayID,
 			&i.ExerciseID,
 			&i.ExerciseName,
+			&i.ExerciseSlug,
 			&i.Kind,
 			&i.Position,
 			&i.VariantKey,
@@ -634,6 +636,19 @@ func (q *Queries) NextProgramDayPosition(ctx context.Context, programID uuid.UUI
 	return next_position, err
 }
 
+const officialExerciseBySlug = `-- name: OfficialExerciseBySlug :one
+select coalesce(merged_into_id, id)::uuid as exercise_id from exercises
+ where slug = $1 and status = 'official' and deleted_at is null
+`
+
+// A catalog exercise by its stable slug, following a merge pointer: how a split file names exercises.
+func (q *Queries) OfficialExerciseBySlug(ctx context.Context, slug *string) (uuid.UUID, error) {
+	row := q.db.QueryRow(ctx, officialExerciseBySlug, slug)
+	var exercise_id uuid.UUID
+	err := row.Scan(&exercise_id)
+	return exercise_id, err
+}
+
 const programIsTemplate = `-- name: ProgramIsTemplate :one
 select is_template from programs where id = $1 and deleted_at is null
 `
@@ -783,6 +798,35 @@ type SetProgramExercisePlacementsParams struct {
 func (q *Queries) SetProgramExercisePlacements(ctx context.Context, arg SetProgramExercisePlacementsParams) error {
 	_, err := q.db.Exec(ctx, setProgramExercisePlacements, arg.Ids, arg.DayIds, arg.Positions)
 	return err
+}
+
+const tagsBySlugs = `-- name: TagsBySlugs :many
+select id, slug from variation_tags where slug = any($1::text[])
+`
+
+type TagsBySlugsRow struct {
+	ID   uuid.UUID `json:"id"`
+	Slug string    `json:"slug"`
+}
+
+func (q *Queries) TagsBySlugs(ctx context.Context, slugs []string) ([]TagsBySlugsRow, error) {
+	rows, err := q.db.Query(ctx, tagsBySlugs, slugs)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []TagsBySlugsRow
+	for rows.Next() {
+		var i TagsBySlugsRow
+		if err := rows.Scan(&i.ID, &i.Slug); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const updateProgram = `-- name: UpdateProgram :execrows

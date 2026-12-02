@@ -7,6 +7,7 @@ import (
 
 	"github.com/smarniw/metamorphosis/internal/db"
 	"github.com/smarniw/metamorphosis/internal/httpapi/gen"
+	"github.com/smarniw/metamorphosis/internal/program"
 	"github.com/smarniw/metamorphosis/internal/social"
 	"github.com/smarniw/metamorphosis/internal/stats"
 	"github.com/smarniw/metamorphosis/internal/workout"
@@ -18,11 +19,12 @@ type socialAPI struct {
 	soc      *social.Service
 	workouts *workout.Service
 	stats    *stats.Service
+	programs *program.Service
 }
 
 func newSocialAPI(d Deps, q *db.Queries) socialAPI {
 	inTx := func(ctx context.Context, fn func(*db.Queries) error) error { return db.InTx(ctx, d.DB, fn) }
-	return socialAPI{soc: social.NewService(q, inTx), workouts: workout.NewService(q, inTx), stats: stats.NewService(q)}
+	return socialAPI{soc: social.NewService(q, inTx), workouts: workout.NewService(q, inTx), stats: stats.NewService(q), programs: program.NewService(q, inTx)}
 }
 
 func personOut(p social.Person) gen.Person {
