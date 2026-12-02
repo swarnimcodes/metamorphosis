@@ -1,6 +1,9 @@
 package acceptance
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 func newProgram(t *testing.T, token, name string) Val {
 	t.Helper()
@@ -520,4 +523,168 @@ func TestUsingATemplateRespectsTheSplitLimit(t *testing.T) {
 	}
 	errBody(t, post(t, "/split-templates/"+tpl.Get("id").Str()+"/use", user.Token, nil), 409, "you have as many splits as you can keep: delete one first", "too_many_programs")
 	noContent(t, del(t, "/programs/"+tpl.Get("id").Str(), admin.Token))
+}
+
+func TestExportingAndImportingASplit(t *testing.T) {
+	t.Parallel()
+	requireDB(t)
+	a, b := newUser(t, "exporter"), newUser(t, "importer")
+	barbell, incline := tagBySlug(t, a.Token, "barbell"), tagBySlug(t, a.Token, "incline")
+	p := newProgram(t, a.Token, "Shared Split")
+	id := p.Get("id").Str()
+	p = addDay(t, a.Token, id, "Push")
+	push := p.Get("days").Idx(0).Get("id").Str()
+	addPlanned(t, a.Token, push, map[string]any{
+		"exercise_id": exerciseBySlug(t, a.Token, "bench-press"), "tag_ids": []string{incline, barbell},
+		"target_sets": 4, "rep_min": 5, "rep_max": 8, "notes": "pause",
+	})
+	custom := sql(t, "insert into exercises (name, kind, status, created_by) values ('Zottman "+randLetters(6)+"', 'weight_reps', 'user', '"+a.ID+"') returning id")
+	addPlanned(t, a.Token, push, map[string]any{"exercise_id": custom})
+
+	// The file names things by slug, so it means the same in any account.
+	unauthorized(t, get(t, "/programs/"+id+"/export", ""))
+	notFound(t, get(t, "/programs/"+id+"/export", b.Token))
+	doc := ok(t, get(t, "/programs/"+id+"/export", a.Token)).JSON
+	eq(t, "field count", doc.Len(), 5)
+	str(t, "format", doc.Get("format"), "metamorph.split")
+	num(t, "version", doc.Get("version"), 1)
+	str(t, "name", doc.Get("name"), "Shared Split")
+	ex := doc.Get("days").Idx(0).Get("exercises").Idx(0)
+	eq(t, "exercise field count", ex.Len(), 7)
+	str(t, "slug", ex.Get("slug"), "bench-press")
+	var tagSlugs []string
+	for _, tag := range ex.Get("tags").Arr() {
+		tagSlugs = append(tagSlugs, tag.Str())
+	}
+	sameStrings(t, "variations by slug, in order", tagSlugs, []string{"barbell", "incline"})
+	num(t, "sets", ex.Get("target_sets"), 4)
+	str(t, "notes", ex.Get("notes"), "pause")
+	null(t, "an exercise made by its owner has no slug", doc.Get("days").Idx(0).Get("exercises").Idx(1).Get("slug"))
+
+	// Importing makes a new split of the caller's and reports what it left out.
+	res := created(t, post(t, "/programs/import", b.Token, doc.v)).JSON
+	eq(t, "result field count", res.Len(), 2)
+	imp := res.Get("program")
+	str(t, "name", imp.Get("name"), "Shared Split")
+	isTrue(t, "its own split", imp.Get("id").Str() != id)
+	got := imp.Get("days").Idx(0).Get("exercises")
+	arrayLen(t, "the custom exercise was left out", got, 1)
+	str(t, "variations", got.Idx(0).Get("variant_key"), "barbell+incline")
+	num(t, "reps", got.Idx(0).Get("rep_max"), 8)
+	str(t, "note", got.Idx(0).Get("notes"), "pause")
+	arrayLen(t, "what was left out", res.Get("skipped"), 1)
+	isTrue(t, "says which exercise", strings.Contains(res.Get("skipped").Idx(0).Str(), "Zottman"))
+	isTrue(t, "in the importer's list", contains(templateIDs(ok(t, get(t, "/programs", b.Token)).JSON), imp.Get("id").Str()))
+	// Your own file imports too.
+	created(t, post(t, "/programs/import", a.Token, doc.v))
+
+	// Unknown exercises and variations are left out, and named; a retired exercise becomes its replacement.
+	file := func(mut func(m map[string]any)) map[string]any {
+		m := map[string]any{
+			"format": "metamorph.split", "version": 1, "name": "File", "description": nil,
+			"days": []any{map[string]any{"name": "D", "exercises": []any{}}},
+		}
+		mut(m)
+		return m
+	}
+	exercise := func(slug any, tags []string, extra map[string]any) map[string]any {
+		e := map[string]any{"slug": slug, "name": "X", "tags": tags, "target_sets": nil, "rep_min": nil, "rep_max": nil, "notes": nil}
+		for k, v := range extra {
+			e[k] = v
+		}
+		return e
+	}
+	withExercises := func(exs ...any) map[string]any {
+		return file(func(m map[string]any) { m["days"] = []any{map[string]any{"name": "D", "exercises": exs}} })
+	}
+	r := created(t, post(t, "/programs/import", b.Token, withExercises(
+		exercise("no-such-exercise", []string{}, nil),
+		exercise("hammer-curl", []string{"no-such-tag", "barbell"}, nil),
+		exercise("squat", []string{}, nil),
+	))).JSON
+	sameStrings(t, "kept", exerciseNames(r.Get("program").Get("days").Idx(0)), []string{"Bicep Curl", "Squat"})
+	str(t, "known variation kept", r.Get("program").Get("days").Idx(0).Get("exercises").Idx(0).Get("variant_key"), "barbell")
+	arrayLen(t, "two things left out", r.Get("skipped"), 2)
+
+	// Anything that is not a valid split is refused, with what is wrong.
+	bad := func(want string, body map[string]any) {
+		t.Helper()
+		errBody(t, post(t, "/programs/import", b.Token, body), 400, want, "")
+	}
+	bad("this is not a Metamorph split file", file(func(m map[string]any) { m["format"] = "something else" }))
+	bad("this is not a Metamorph split file", file(func(m map[string]any) { m["version"] = 0 }))
+	bad("this file was made by a newer version of Metamorph: update the app to open it", file(func(m map[string]any) { m["version"] = 2 }))
+	bad("name must not be empty", file(func(m map[string]any) { m["name"] = "  " }))
+	bad("name must be at most 60 characters", file(func(m map[string]any) { m["name"] = randLetters(61) }))
+	bad("a split needs at least one day", file(func(m map[string]any) { m["days"] = []any{} }))
+	bad("a split can have at most 14 days", file(func(m map[string]any) {
+		days := []any{}
+		for i := 0; i < 15; i++ {
+			days = append(days, map[string]any{"name": "D", "exercises": []any{}})
+		}
+		m["days"] = days
+	}))
+	many := []any{}
+	for i := 0; i < 31; i++ {
+		many = append(many, exercise("squat", []string{}, nil))
+	}
+	bad("D has more than 30 exercises", withExercises(many...))
+	bad("D: X: target_sets must be 1 to 20", withExercises(exercise("squat", []string{}, map[string]any{"target_sets": 0})))
+	bad("D: X: rep_min must not be more than rep_max", withExercises(exercise("squat", []string{}, map[string]any{"rep_min": 9, "rep_max": 8})))
+	bad("an exercise in D has more than 10 variations", withExercises(exercise("squat", []string{"a", "b", "c", "d", "e", "f", "g", "h", "i", "j", "k"}, nil)))
+	status(t, post(t, "/programs/import", b.Token, "not an object"), 400)
+	unauthorized(t, post(t, "/programs/import", "", doc.v))
+}
+
+func TestImportRespectsTheSplitLimit(t *testing.T) {
+	t.Parallel()
+	u := newUser(t, "importlimit")
+	for i := 0; i < 20; i++ {
+		newProgram(t, u.Token, "Split")
+	}
+	body := map[string]any{"format": "metamorph.split", "version": 1, "name": "One more", "description": nil, "days": []any{map[string]any{"name": "D", "exercises": []any{}}}}
+	errBody(t, post(t, "/programs/import", u.Token, body), 409, "you have as many splits as you can keep: delete one first", "too_many_programs")
+}
+
+func TestFriendsCanSeeAndCopyTheActiveSplit(t *testing.T) {
+	t.Parallel()
+	a, b, stranger := newUser(t, "viewer"), newUser(t, "owner"), newUser(t, "strange")
+	barbell := tagBySlug(t, b.Token, "barbell")
+	p := newProgram(t, b.Token, "Mine "+randLetters(5))
+	id := p.Get("id").Str()
+	p = addDay(t, b.Token, id, "Push")
+	day := p.Get("days").Idx(0).Get("id").Str()
+	addPlanned(t, b.Token, day, map[string]any{"exercise_id": exerciseBySlug(t, b.Token, "bench-press"), "tag_ids": []string{barbell}, "target_sets": 3})
+	private := sql(t, "insert into exercises (name, kind, status, created_by) values ('Own "+randLetters(6)+"', 'weight_reps', 'user', '"+b.ID+"') returning id")
+	addPlanned(t, b.Token, day, map[string]any{"exercise_id": private})
+
+	// Nothing until they follow a split, and nothing for anyone who is not a friend.
+	befriend(t, a, b)
+	notFound(t, get(t, "/people/"+b.ID+"/active-program", a.Token))
+	status(t, put(t, "/programs/"+id+"/active", b.Token, nil), 204)
+	notFound(t, get(t, "/people/"+b.ID+"/active-program", stranger.Token))
+	notFound(t, post(t, "/people/"+b.ID+"/active-program/copy", stranger.Token, nil))
+	unauthorized(t, get(t, "/people/"+b.ID+"/active-program", ""))
+
+	seen := ok(t, get(t, "/people/"+b.ID+"/active-program", a.Token)).JSON
+	eq(t, "field count", seen.Len(), 7)
+	str(t, "their split", seen.Get("id"), id)
+	arrayLen(t, "exercises", seen.Get("days").Idx(0).Get("exercises"), 2)
+	ok(t, get(t, "/people/"+b.ID+"/active-program", b.Token))
+
+	// A copy is the viewer's own, without the owner's own exercises.
+	c := created(t, post(t, "/people/"+b.ID+"/active-program/copy", a.Token, map[string]any{"follow": true})).JSON
+	isTrue(t, "a new split", c.Get("id").Str() != id)
+	arrayLen(t, "the owner's own exercise is left out", c.Get("days").Idx(0).Get("exercises"), 1)
+	str(t, "variations", c.Get("days").Idx(0).Get("exercises").Idx(0).Get("variant_key"), "barbell")
+	str(t, "followed", ok(t, get(t, "/active-program", a.Token)).Get("program").Get("id"), c.Get("id").Str())
+	notFound(t, get(t, "/programs/"+id, a.Token))
+
+	// Stopping to follow hides it again; blocking does too.
+	status(t, del(t, "/programs/"+id+"/active", b.Token), 204)
+	notFound(t, get(t, "/people/"+b.ID+"/active-program", a.Token))
+	status(t, put(t, "/programs/"+id+"/active", b.Token, nil), 204)
+	ok(t, get(t, "/people/"+b.ID+"/active-program", a.Token))
+	noContent(t, put(t, "/people/"+a.ID+"/block", b.Token, map[string]any{}))
+	notFound(t, get(t, "/people/"+b.ID+"/active-program", a.Token))
 }

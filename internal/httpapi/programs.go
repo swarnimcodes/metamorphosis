@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"context"
+	"encoding/json"
 	"time"
 
 	"github.com/google/uuid"
@@ -228,4 +229,121 @@ func (a programsAPI) CreateSplitTemplate(ctx context.Context, req gen.CreateSpli
 		return nil, err
 	}
 	return gen.CreateSplitTemplate201JSONResponse(programWire(p)), nil
+}
+
+// wireDocument has the JSON shape of gen.SplitDocument as plain named types, so a file converts to and from the
+// service's Document without spelling out the generated anonymous structs.
+type wireDocument struct {
+	Format      string       `json:"format"`
+	Version     int          `json:"version"`
+	Name        string       `json:"name"`
+	Description *string      `json:"description"`
+	Days        []wireDocDay `json:"days"`
+}
+
+type wireDocDay struct {
+	Name      string            `json:"name"`
+	Exercises []wireDocExercise `json:"exercises"`
+}
+
+type wireDocExercise struct {
+	Slug       *string  `json:"slug"`
+	Name       string   `json:"name"`
+	Tags       []string `json:"tags"`
+	TargetSets *int32   `json:"target_sets"`
+	RepMin     *int32   `json:"rep_min"`
+	RepMax     *int32   `json:"rep_max"`
+	Notes      *string  `json:"notes"`
+}
+
+// convert copies one JSON shape into another with the same field names.
+func convert(from, to any) error {
+	b, err := json.Marshal(from)
+	if err != nil {
+		return err
+	}
+	return json.Unmarshal(b, to)
+}
+
+func documentWire(d program.Document) (gen.SplitDocument, error) {
+	w := wireDocument{Format: d.Format, Version: d.Version, Name: d.Name, Description: d.Description, Days: make([]wireDocDay, 0, len(d.Days))}
+	for _, day := range d.Days {
+		wd := wireDocDay{Name: day.Name, Exercises: make([]wireDocExercise, 0, len(day.Exercises))}
+		for _, e := range day.Exercises {
+			tags := e.Tags
+			if tags == nil {
+				tags = []string{}
+			}
+			wd.Exercises = append(wd.Exercises, wireDocExercise{Slug: e.Slug, Name: e.Name, Tags: tags, TargetSets: e.TargetSets, RepMin: e.RepMin, RepMax: e.RepMax, Notes: e.Notes})
+		}
+		w.Days = append(w.Days, wd)
+	}
+	var out gen.SplitDocument
+	return out, convert(w, &out)
+}
+
+func documentFrom(in gen.SplitDocument) (program.Document, error) {
+	var w wireDocument
+	if err := convert(in, &w); err != nil {
+		return program.Document{}, err
+	}
+	d := program.Document{Format: w.Format, Version: w.Version, Name: w.Name, Description: w.Description, Days: make([]program.DocumentDay, 0, len(w.Days))}
+	for _, day := range w.Days {
+		pd := program.DocumentDay{Name: day.Name, Exercises: make([]program.DocumentExercise, 0, len(day.Exercises))}
+		for _, e := range day.Exercises {
+			pd.Exercises = append(pd.Exercises, program.DocumentExercise{
+				Slug: e.Slug, Name: e.Name, Tags: e.Tags,
+				Targets: program.Targets{TargetSets: e.TargetSets, RepMin: e.RepMin, RepMax: e.RepMax, Notes: e.Notes},
+			})
+		}
+		d.Days = append(d.Days, pd)
+	}
+	return d, nil
+}
+
+func (a programsAPI) ExportProgram(ctx context.Context, req gen.ExportProgramRequestObject) (gen.ExportProgramResponseObject, error) {
+	doc, err := a.svc.Export(ctx, userFrom(ctx), req.Id)
+	if err != nil {
+		return nil, err
+	}
+	w, err := documentWire(doc)
+	if err != nil {
+		return nil, err
+	}
+	return gen.ExportProgram200JSONResponse(w), nil
+}
+
+func (a programsAPI) ImportProgram(ctx context.Context, req gen.ImportProgramRequestObject) (gen.ImportProgramResponseObject, error) {
+	doc, err := documentFrom(*req.Body)
+	if err != nil {
+		return nil, err
+	}
+	p, skipped, err := a.svc.Import(ctx, userFrom(ctx), doc)
+	if err != nil {
+		return nil, err
+	}
+	return gen.ImportProgram201JSONResponse(gen.SplitImportResult{Program: programWire(p), Skipped: skipped}), nil
+}
+
+func (a socialAPI) GetPersonActiveProgram(ctx context.Context, req gen.GetPersonActiveProgramRequestObject) (gen.GetPersonActiveProgramResponseObject, error) {
+	if err := a.soc.CanView(ctx, userFrom(ctx), req.Id); err != nil {
+		return nil, err
+	}
+	p, err := a.programs.ActiveOf(ctx, req.Id)
+	if err != nil {
+		return nil, err
+	}
+	return gen.GetPersonActiveProgram200JSONResponse(programWire(p)), nil
+}
+
+func (a socialAPI) CopyPersonActiveProgram(ctx context.Context, req gen.CopyPersonActiveProgramRequestObject) (gen.CopyPersonActiveProgramResponseObject, error) {
+	if err := a.soc.CanView(ctx, userFrom(ctx), req.Id); err != nil {
+		return nil, err
+	}
+	follow := req.Body != nil && req.Body.Follow != nil && *req.Body.Follow
+	p, err := a.programs.CopyActive(ctx, userFrom(ctx), req.Id, follow)
+	if err != nil {
+		return nil, err
+	}
+	return gen.CopyPersonActiveProgram201JSONResponse(programWire(p)), nil
 }

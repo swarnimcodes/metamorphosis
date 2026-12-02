@@ -945,6 +945,43 @@ type RoleChange struct {
 // RoleChangeRole defines model for RoleChange.Role.
 type RoleChangeRole string
 
+// SplitDocument defines model for SplitDocument.
+type SplitDocument struct {
+	Days []struct {
+		Exercises []struct {
+			// Name For reading; the slug decides what is imported.
+			Name   string  `json:"name"`
+			Notes  *string `json:"notes"`
+			RepMax *int32  `json:"rep_max"`
+			RepMin *int32  `json:"rep_min"`
+
+			// Slug The catalog exercise's stable name; null for one its owner made themselves.
+			Slug *string `json:"slug"`
+
+			// Tags Variation slugs.
+			Tags       []string `json:"tags"`
+			TargetSets *int32   `json:"target_sets"`
+		} `json:"exercises"`
+		Name string `json:"name"`
+	} `json:"days"`
+	Description *string `json:"description"`
+
+	// Format Always `metamorph.split`.
+	Format string `json:"format"`
+	Name   string `json:"name"`
+
+	// Version The file format version: 1.
+	Version int `json:"version"`
+}
+
+// SplitImportResult defines model for SplitImportResult.
+type SplitImportResult struct {
+	Program Program `json:"program"`
+
+	// Skipped What was left out and why, in plain words.
+	Skipped []string `json:"skipped"`
+}
+
 // SplitTemplateSummary defines model for SplitTemplateSummary.
 type SplitTemplateSummary struct {
 	DayCount      int64              `json:"day_count"`
@@ -1347,6 +1384,9 @@ type DeleteMeJSONRequestBody = MeDelete
 // UpdateMeJSONRequestBody defines body for UpdateMe for application/json ContentType.
 type UpdateMeJSONRequestBody = MeUpdate
 
+// CopyPersonActiveProgramJSONRequestBody defines body for CopyPersonActiveProgram for application/json ContentType.
+type CopyPersonActiveProgramJSONRequestBody = SplitTemplateUse
+
 // RenameProgramDayJSONRequestBody defines body for RenameProgramDay for application/json ContentType.
 type RenameProgramDayJSONRequestBody = ProgramDayCreate
 
@@ -1361,6 +1401,9 @@ type SetProgramExerciseTargetsJSONRequestBody = ProgramExerciseTargets
 
 // CreateProgramJSONRequestBody defines body for CreateProgram for application/json ContentType.
 type CreateProgramJSONRequestBody = ProgramCreate
+
+// ImportProgramJSONRequestBody defines body for ImportProgram for application/json ContentType.
+type ImportProgramJSONRequestBody = SplitDocument
 
 // UpdateProgramJSONRequestBody defines body for UpdateProgram for application/json ContentType.
 type UpdateProgramJSONRequestBody = ProgramUpdate
@@ -1594,6 +1637,12 @@ type ServerInterface interface {
 	// AcceptFriendRequest Accepts the request this person sent.
 	// (POST /people/{id}/accept)
 	AcceptFriendRequest(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
+	// GetPersonActiveProgram The split a friend is following, with its days and exercises.
+	// (GET /people/{id}/active-program)
+	GetPersonActiveProgram(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
+	// CopyPersonActiveProgram Copies the split a friend is following into the caller's account.
+	// (POST /people/{id}/active-program/copy)
+	CopyPersonActiveProgram(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
 	// UnblockPerson Lifts a block. The friendship does not return.
 	// (DELETE /people/{id}/block)
 	UnblockPerson(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
@@ -1645,6 +1694,9 @@ type ServerInterface interface {
 	// CreateProgram Starts an empty split.
 	// (POST /programs)
 	CreateProgram(w http.ResponseWriter, r *http.Request)
+	// ImportProgram Makes a new split of the caller's from a split file.
+	// (POST /programs/import)
+	ImportProgram(w http.ResponseWriter, r *http.Request)
 
 	// (DELETE /programs/{id})
 	DeleteProgram(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
@@ -1663,6 +1715,9 @@ type ServerInterface interface {
 	// AddProgramDay Adds a day at the end.
 	// (POST /programs/{id}/days)
 	AddProgramDay(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
+	// ExportProgram One of the caller's splits as a file that can be imported into any account.
+	// (GET /programs/{id}/export)
+	ExportProgram(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
 	// SetProgramLayout Sets the order of the days and which exercises sit on which day, in one write.
 	// (PUT /programs/{id}/layout)
 	SetProgramLayout(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
@@ -2001,6 +2056,18 @@ func (_ Unimplemented) AcceptFriendRequest(w http.ResponseWriter, r *http.Reques
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
+// GetPersonActiveProgram The split a friend is following, with its days and exercises.
+// (GET /people/{id}/active-program)
+func (_ Unimplemented) GetPersonActiveProgram(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// CopyPersonActiveProgram Copies the split a friend is following into the caller's account.
+// (POST /people/{id}/active-program/copy)
+func (_ Unimplemented) CopyPersonActiveProgram(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
 // UnblockPerson Lifts a block. The friendship does not return.
 // (DELETE /people/{id}/block)
 func (_ Unimplemented) UnblockPerson(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
@@ -2103,6 +2170,12 @@ func (_ Unimplemented) CreateProgram(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
+// ImportProgram Makes a new split of the caller's from a split file.
+// (POST /programs/import)
+func (_ Unimplemented) ImportProgram(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
 // (DELETE /programs/{id})
 func (_ Unimplemented) DeleteProgram(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
 	w.WriteHeader(http.StatusNotImplemented)
@@ -2135,6 +2208,12 @@ func (_ Unimplemented) SetProgramActive(w http.ResponseWriter, r *http.Request, 
 // AddProgramDay Adds a day at the end.
 // (POST /programs/{id}/days)
 func (_ Unimplemented) AddProgramDay(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// ExportProgram One of the caller's splits as a file that can be imported into any account.
+// (GET /programs/{id}/export)
+func (_ Unimplemented) ExportProgram(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -3420,6 +3499,58 @@ func (siw *ServerInterfaceWrapper) AcceptFriendRequest(w http.ResponseWriter, r 
 	handler.ServeHTTP(w, r)
 }
 
+// GetPersonActiveProgram operation middleware
+func (siw *ServerInterfaceWrapper) GetPersonActiveProgram(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", chi.URLParam(r, "id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetPersonActiveProgram(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// CopyPersonActiveProgram operation middleware
+func (siw *ServerInterfaceWrapper) CopyPersonActiveProgram(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", chi.URLParam(r, "id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.CopyPersonActiveProgram(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // UnblockPerson operation middleware
 func (siw *ServerInterfaceWrapper) UnblockPerson(w http.ResponseWriter, r *http.Request) {
 
@@ -3939,6 +4070,20 @@ func (siw *ServerInterfaceWrapper) CreateProgram(w http.ResponseWriter, r *http.
 	handler.ServeHTTP(w, r)
 }
 
+// ImportProgram operation middleware
+func (siw *ServerInterfaceWrapper) ImportProgram(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ImportProgram(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // DeleteProgram operation middleware
 func (siw *ServerInterfaceWrapper) DeleteProgram(w http.ResponseWriter, r *http.Request) {
 
@@ -4086,6 +4231,32 @@ func (siw *ServerInterfaceWrapper) AddProgramDay(w http.ResponseWriter, r *http.
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.AddProgramDay(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ExportProgram operation middleware
+func (siw *ServerInterfaceWrapper) ExportProgram(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", chi.URLParam(r, "id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ExportProgram(w, r, id)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -5078,6 +5249,18 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 	})
 	r.Group(func(r chi.Router) {
 		r.Post(options.BaseURL+"/admin/split-templates", wrapper.CreateSplitTemplate)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/programs/{id}/export", wrapper.ExportProgram)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/programs/import", wrapper.ImportProgram)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/people/{id}/active-program", wrapper.GetPersonActiveProgram)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/people/{id}/active-program/copy", wrapper.CopyPersonActiveProgram)
 	})
 
 	return r
@@ -7665,6 +7848,149 @@ func (response AcceptFriendRequest404JSONResponse) VisitAcceptFriendRequestRespo
 	return err
 }
 
+type GetPersonActiveProgramRequestObject struct {
+	Id openapi_types.UUID `json:"id"`
+}
+
+type GetPersonActiveProgramResponseObject interface {
+	VisitGetPersonActiveProgramResponse(w http.ResponseWriter) error
+}
+
+type GetPersonActiveProgram200JSONResponse Program
+
+func (response GetPersonActiveProgram200JSONResponse) VisitGetPersonActiveProgramResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetPersonActiveProgram400JSONResponse struct{ BadRequestJSONResponse }
+
+func (response GetPersonActiveProgram400JSONResponse) VisitGetPersonActiveProgramResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetPersonActiveProgram401JSONResponse struct{ UnauthorizedJSONResponse }
+
+func (response GetPersonActiveProgram401JSONResponse) VisitGetPersonActiveProgramResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetPersonActiveProgram404JSONResponse struct{ NotFoundJSONResponse }
+
+func (response GetPersonActiveProgram404JSONResponse) VisitGetPersonActiveProgramResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CopyPersonActiveProgramRequestObject struct {
+	Id   openapi_types.UUID `json:"id"`
+	Body *CopyPersonActiveProgramJSONRequestBody
+}
+
+type CopyPersonActiveProgramResponseObject interface {
+	VisitCopyPersonActiveProgramResponse(w http.ResponseWriter) error
+}
+
+type CopyPersonActiveProgram201JSONResponse Program
+
+func (response CopyPersonActiveProgram201JSONResponse) VisitCopyPersonActiveProgramResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(201)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CopyPersonActiveProgram400JSONResponse struct{ BadRequestJSONResponse }
+
+func (response CopyPersonActiveProgram400JSONResponse) VisitCopyPersonActiveProgramResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CopyPersonActiveProgram401JSONResponse struct{ UnauthorizedJSONResponse }
+
+func (response CopyPersonActiveProgram401JSONResponse) VisitCopyPersonActiveProgramResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CopyPersonActiveProgram404JSONResponse struct{ NotFoundJSONResponse }
+
+func (response CopyPersonActiveProgram404JSONResponse) VisitCopyPersonActiveProgramResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CopyPersonActiveProgram409JSONResponse Error
+
+func (response CopyPersonActiveProgram409JSONResponse) VisitCopyPersonActiveProgramResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type UnblockPersonRequestObject struct {
 	Id openapi_types.UUID `json:"id"`
 }
@@ -8764,6 +9090,70 @@ func (response CreateProgram409JSONResponse) VisitCreateProgramResponse(w http.R
 	return err
 }
 
+type ImportProgramRequestObject struct {
+	Body *ImportProgramJSONRequestBody
+}
+
+type ImportProgramResponseObject interface {
+	VisitImportProgramResponse(w http.ResponseWriter) error
+}
+
+type ImportProgram201JSONResponse SplitImportResult
+
+func (response ImportProgram201JSONResponse) VisitImportProgramResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(201)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ImportProgram400JSONResponse struct{ BadRequestJSONResponse }
+
+func (response ImportProgram400JSONResponse) VisitImportProgramResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ImportProgram401JSONResponse struct{ UnauthorizedJSONResponse }
+
+func (response ImportProgram401JSONResponse) VisitImportProgramResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ImportProgram409JSONResponse Error
+
+func (response ImportProgram409JSONResponse) VisitImportProgramResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type DeleteProgramRequestObject struct {
 	Id openapi_types.UUID `json:"id"`
 }
@@ -9142,6 +9532,70 @@ func (response AddProgramDay409JSONResponse) VisitAddProgramDayResponse(w http.R
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ExportProgramRequestObject struct {
+	Id openapi_types.UUID `json:"id"`
+}
+
+type ExportProgramResponseObject interface {
+	VisitExportProgramResponse(w http.ResponseWriter) error
+}
+
+type ExportProgram200JSONResponse SplitDocument
+
+func (response ExportProgram200JSONResponse) VisitExportProgramResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ExportProgram400JSONResponse struct{ BadRequestJSONResponse }
+
+func (response ExportProgram400JSONResponse) VisitExportProgramResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ExportProgram401JSONResponse struct{ UnauthorizedJSONResponse }
+
+func (response ExportProgram401JSONResponse) VisitExportProgramResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ExportProgram404JSONResponse struct{ NotFoundJSONResponse }
+
+func (response ExportProgram404JSONResponse) VisitExportProgramResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -10652,6 +11106,12 @@ type StrictServerInterface interface {
 	// AcceptFriendRequest Accepts the request this person sent.
 	// (POST /people/{id}/accept)
 	AcceptFriendRequest(ctx context.Context, request AcceptFriendRequestRequestObject) (AcceptFriendRequestResponseObject, error)
+	// GetPersonActiveProgram The split a friend is following, with its days and exercises.
+	// (GET /people/{id}/active-program)
+	GetPersonActiveProgram(ctx context.Context, request GetPersonActiveProgramRequestObject) (GetPersonActiveProgramResponseObject, error)
+	// CopyPersonActiveProgram Copies the split a friend is following into the caller's account.
+	// (POST /people/{id}/active-program/copy)
+	CopyPersonActiveProgram(ctx context.Context, request CopyPersonActiveProgramRequestObject) (CopyPersonActiveProgramResponseObject, error)
 	// UnblockPerson Lifts a block. The friendship does not return.
 	// (DELETE /people/{id}/block)
 	UnblockPerson(ctx context.Context, request UnblockPersonRequestObject) (UnblockPersonResponseObject, error)
@@ -10703,6 +11163,9 @@ type StrictServerInterface interface {
 	// CreateProgram Starts an empty split.
 	// (POST /programs)
 	CreateProgram(ctx context.Context, request CreateProgramRequestObject) (CreateProgramResponseObject, error)
+	// ImportProgram Makes a new split of the caller's from a split file.
+	// (POST /programs/import)
+	ImportProgram(ctx context.Context, request ImportProgramRequestObject) (ImportProgramResponseObject, error)
 
 	// (DELETE /programs/{id})
 	DeleteProgram(ctx context.Context, request DeleteProgramRequestObject) (DeleteProgramResponseObject, error)
@@ -10721,6 +11184,9 @@ type StrictServerInterface interface {
 	// AddProgramDay Adds a day at the end.
 	// (POST /programs/{id}/days)
 	AddProgramDay(ctx context.Context, request AddProgramDayRequestObject) (AddProgramDayResponseObject, error)
+	// ExportProgram One of the caller's splits as a file that can be imported into any account.
+	// (GET /programs/{id}/export)
+	ExportProgram(ctx context.Context, request ExportProgramRequestObject) (ExportProgramResponseObject, error)
 	// SetProgramLayout Sets the order of the days and which exercises sit on which day, in one write.
 	// (PUT /programs/{id}/layout)
 	SetProgramLayout(ctx context.Context, request SetProgramLayoutRequestObject) (SetProgramLayoutResponseObject, error)
@@ -12057,6 +12523,68 @@ func (sh *strictHandler) AcceptFriendRequest(w http.ResponseWriter, r *http.Requ
 	}
 }
 
+// GetPersonActiveProgram operation middleware
+func (sh *strictHandler) GetPersonActiveProgram(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
+	var request GetPersonActiveProgramRequestObject
+
+	request.Id = id
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.GetPersonActiveProgram(ctx, request.(GetPersonActiveProgramRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetPersonActiveProgram")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetPersonActiveProgramResponseObject); ok {
+		if err := validResponse.VisitGetPersonActiveProgramResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// CopyPersonActiveProgram operation middleware
+func (sh *strictHandler) CopyPersonActiveProgram(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
+	var request CopyPersonActiveProgramRequestObject
+
+	request.Id = id
+
+	var body CopyPersonActiveProgramJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		if !errors.Is(err, io.EOF) {
+			sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+			return
+		}
+	} else {
+		request.Body = &body
+	}
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.CopyPersonActiveProgram(ctx, request.(CopyPersonActiveProgramRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "CopyPersonActiveProgram")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(CopyPersonActiveProgramResponseObject); ok {
+		if err := validResponse.VisitCopyPersonActiveProgramResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
 // UnblockPerson operation middleware
 func (sh *strictHandler) UnblockPerson(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
 	var request UnblockPersonRequestObject
@@ -12539,6 +13067,37 @@ func (sh *strictHandler) CreateProgram(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+// ImportProgram operation middleware
+func (sh *strictHandler) ImportProgram(w http.ResponseWriter, r *http.Request) {
+	var request ImportProgramRequestObject
+
+	var body ImportProgramJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.ImportProgram(ctx, request.(ImportProgramRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ImportProgram")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ImportProgramResponseObject); ok {
+		if err := validResponse.VisitImportProgramResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
 // DeleteProgram operation middleware
 func (sh *strictHandler) DeleteProgram(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
 	var request DeleteProgramRequestObject
@@ -12702,6 +13261,32 @@ func (sh *strictHandler) AddProgramDay(w http.ResponseWriter, r *http.Request, i
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(AddProgramDayResponseObject); ok {
 		if err := validResponse.VisitAddProgramDayResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ExportProgram operation middleware
+func (sh *strictHandler) ExportProgram(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
+	var request ExportProgramRequestObject
+
+	request.Id = id
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.ExportProgram(ctx, request.(ExportProgramRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ExportProgram")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ExportProgramResponseObject); ok {
+		if err := validResponse.VisitExportProgramResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

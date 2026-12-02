@@ -75,6 +75,8 @@ type Store interface {
 	ProgramIsTemplate(ctx context.Context, id uuid.UUID) (bool, error)
 	ProgramUserRole(ctx context.Context, id uuid.UUID) (db.UserRole, error)
 	ResolveOfficialExercise(ctx context.Context, id uuid.UUID) (uuid.UUID, error)
+	OfficialExerciseBySlug(ctx context.Context, slug *string) (uuid.UUID, error)
+	TagsBySlugs(ctx context.Context, slugs []string) ([]db.TagsBySlugsRow, error)
 }
 
 var _ Store = (*db.Queries)(nil)
@@ -116,6 +118,8 @@ type Exercise struct {
 	ID           uuid.UUID
 	ExerciseID   uuid.UUID
 	ExerciseName string
+	// ExerciseSlug is the catalog exercise's stable name; nil for an exercise someone made themselves.
+	ExerciseSlug *string
 	Kind         string
 	Position     int32
 	VariantKey   string
@@ -706,7 +710,7 @@ func fill(ctx context.Context, st Store, p db.GetProgramRow) (Program, error) {
 			t = []Tag{}
 		}
 		out.Days[i].Exercises = append(out.Days[i].Exercises, Exercise{
-			ID: e.ID, ExerciseID: e.ExerciseID, ExerciseName: e.ExerciseName, Kind: e.Kind, Position: e.Position,
+			ID: e.ID, ExerciseID: e.ExerciseID, ExerciseName: e.ExerciseName, ExerciseSlug: e.ExerciseSlug, Kind: e.Kind, Position: e.Position,
 			VariantKey: e.VariantKey, TargetSets: e.TargetSets, RepMin: e.RepMin, RepMax: e.RepMax, Notes: e.Notes, Tags: t,
 		})
 	}
@@ -773,12 +777,44 @@ func (s *Service) CreateTemplate(ctx context.Context, user uuid.UUID, templateNa
 // exercise the caller cannot use (a retired one resolves to its replacement) is left out. Later changes to the
 // template never reach the copy.
 func (s *Service) UseTemplate(ctx context.Context, user, templateID uuid.UUID, follow bool) (Program, error) {
+	return s.copySplit(ctx, user, follow, func(st Store) (db.GetProgramRow, error) {
+		row, err := st.GetTemplate(ctx, templateID)
+		return db.GetProgramRow(row), notFound(err)
+	})
+}
+
+// ActiveOf is the split someone is following, as another person may see it: the caller has to have been allowed
+// to see that person first. It answers not found when they follow none.
+func (s *Service) ActiveOf(ctx context.Context, owner uuid.UUID) (Program, error) {
+	id, err := s.store.ActiveProgramID(ctx, owner)
+	if err != nil {
+		return Program{}, notFound(err)
+	}
+	return load(ctx, s.store, owner, id)
+}
+
+// CopyActive copies the split someone else is following into the caller's account; the caller has to have been
+// allowed to see that person first. What the caller cannot use (the other person's own exercises) is left out.
+func (s *Service) CopyActive(ctx context.Context, user, owner uuid.UUID, follow bool) (Program, error) {
+	return s.copySplit(ctx, user, follow, func(st Store) (db.GetProgramRow, error) {
+		id, err := st.ActiveProgramID(ctx, owner)
+		if err != nil {
+			return db.GetProgramRow{}, notFound(err)
+		}
+		row, err := st.GetProgram(ctx, db.GetProgramParams{ID: id, UserID: owner})
+		return row, notFound(err)
+	})
+}
+
+// copySplit makes the caller's own copy of the split `source` finds, inside one transaction.
+func (s *Service) copySplit(ctx context.Context, user uuid.UUID, follow bool, source func(Store) (db.GetProgramRow, error)) (Program, error) {
 	var id uuid.UUID
 	err := s.tx(ctx, func(st Store) error {
-		tpl, err := st.GetTemplate(ctx, templateID)
+		tpl, err := source(st)
 		if err != nil {
-			return notFound(err)
+			return err
 		}
+		templateID := tpl.ID
 		count, err := st.CountPrograms(ctx, user)
 		if err != nil {
 			return err

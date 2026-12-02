@@ -42,7 +42,7 @@ select id, name, position from program_days
  order by position, id;
 
 -- name: ListProgramDayExercises :many
-select x.id, x.program_day_id, x.exercise_id, e.name as exercise_name, e.kind::text as kind, x.position,
+select x.id, x.program_day_id, x.exercise_id, e.name as exercise_name, e.slug as exercise_slug, e.kind::text as kind, x.position,
        x.variant_key, x.target_sets, x.rep_min, x.rep_max, x.notes
   from program_day_exercises x
   join program_days d on d.id = x.program_day_id and d.deleted_at is null
@@ -182,3 +182,11 @@ select role from users where id = @id and deleted_at is null;
 -- Follows a merge pointer, for exercises everyone can see: what a template may hold.
 select coalesce(merged_into_id, id)::uuid as exercise_id from exercises
  where id = @id and deleted_at is null and status = 'official';
+
+-- name: OfficialExerciseBySlug :one
+-- A catalog exercise by its stable slug, following a merge pointer: how a split file names exercises.
+select coalesce(merged_into_id, id)::uuid as exercise_id from exercises
+ where slug = @slug and status = 'official' and deleted_at is null;
+
+-- name: TagsBySlugs :many
+select id, slug from variation_tags where slug = any(@slugs::text[]);
