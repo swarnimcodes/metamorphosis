@@ -1201,6 +1201,229 @@ paths:
         "401": { $ref: "#/components/responses/Unauthorized" }
         "404": { $ref: "#/components/responses/NotFound" }
   # <<< stats
+  # >>> programs
+  /programs:
+    get:
+      operationId: listPrograms
+      tags: [programs]
+      summary: The caller's splits, most recently changed first.
+      responses:
+        "200":
+          description: Split summaries.
+          content:
+            application/json:
+              schema: { type: array, items: { $ref: "#/components/schemas/ProgramSummary" } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+    post:
+      operationId: createProgram
+      tags: [programs]
+      summary: Starts an empty split.
+      description: At most 20 splits per account (409 `too_many_programs`).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ProgramCreate" }
+      responses:
+        "201":
+          description: The new split.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Program" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "409":
+          description: Clashes with the split as it is now (see `code`).
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+  /programs/{id}:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+    get:
+      operationId: getProgram
+      tags: [programs]
+      summary: One split with its days and exercises.
+      responses:
+        "200":
+          description: The split.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Program" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+    patch:
+      operationId: updateProgram
+      tags: [programs]
+      summary: Omitted or null fields are left unchanged.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ProgramUpdate" }
+      responses:
+        "200":
+          description: The split.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Program" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+    delete:
+      operationId: deleteProgram
+      tags: [programs]
+      responses:
+        "204": { description: Deleted. }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /programs/{id}/days:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+    post:
+      operationId: addProgramDay
+      tags: [programs]
+      summary: Adds a day at the end.
+      description: At most 14 days (409 `too_many_days`).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ProgramDayCreate" }
+      responses:
+        "201":
+          description: The split.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Program" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409":
+          description: Clashes with the split as it is now (see `code`).
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+  /programs/{id}/layout:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+    put:
+      operationId: setProgramLayout
+      tags: [programs]
+      summary: Sets the order of the days and which exercises sit on which day, in one write.
+      description: |
+        Must list every current day once and every current exercise once. Anything else (a day or exercise that was
+        added or removed elsewhere, a duplicate, an id from another split) answers 409 `layout_stale` and changes
+        nothing: reload the split and try again.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ProgramLayout" }
+      responses:
+        "200":
+          description: The split.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Program" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409":
+          description: Clashes with the split as it is now (see `code`).
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+  /program-days/{id}:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+    patch:
+      operationId: renameProgramDay
+      tags: [programs]
+      summary: Renames a day.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ProgramDayCreate" }
+      responses:
+        "200":
+          description: The split.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Program" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+    delete:
+      operationId: deleteProgramDay
+      tags: [programs]
+      summary: Removes a day and the exercises on it.
+      responses:
+        "200":
+          description: The split.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Program" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /program-days/{id}/exercises:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+    post:
+      operationId: addProgramExercise
+      tags: [programs]
+      summary: Plans an exercise (with its variation tags and targets) at the end of a day.
+      description: A merged exercise is replaced by the one it was merged into. At most 30 per day (409 `too_many_exercises`).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ProgramExerciseCreate" }
+      responses:
+        "201":
+          description: The split.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Program" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409":
+          description: Clashes with the split as it is now (see `code`).
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+  /program-exercises/{id}:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+    put:
+      operationId: setProgramExerciseTargets
+      tags: [programs]
+      summary: "Replaces the targets: a field left out or null is cleared."
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ProgramExerciseTargets" }
+      responses:
+        "200":
+          description: The split.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Program" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+    delete:
+      operationId: deleteProgramExercise
+      tags: [programs]
+      summary: Takes an exercise off its day.
+      responses:
+        "200":
+          description: The split.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Program" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+  # <<< programs
 
 components:
   securitySchemes:
@@ -1845,3 +2068,102 @@ components:
         points: { type: array, items: { $ref: "#/components/schemas/ProgressPoint" } }
         records: { $ref: "#/components/schemas/ProgressRecords" }
     # <<< stats
+    # >>> programs
+    ProgramSummary:
+      type: object
+      required: [id, name, description, updated_at, day_count, exercise_count]
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        description: { type: string, nullable: true }
+        updated_at: { type: string, format: date-time }
+        day_count: { type: integer, format: int64 }
+        exercise_count: { type: integer, format: int64 }
+    ProgramTag:
+      type: object
+      required: [id, slug, name, category]
+      properties:
+        id: { type: string, format: uuid }
+        slug: { type: string }
+        name: { type: string }
+        category: { type: string }
+    ProgramExercise:
+      type: object
+      required: [id, exercise_id, exercise_name, kind, position, variant_key, target_sets, rep_min, rep_max, notes, tags]
+      properties:
+        id: { type: string, format: uuid, description: "This exercise on this day (not the catalog exercise)." }
+        exercise_id: { type: string, format: uuid }
+        exercise_name: { type: string }
+        kind: { type: string }
+        position: { type: integer, format: int32 }
+        variant_key: { type: string }
+        target_sets: { type: integer, format: int32, nullable: true }
+        rep_min: { type: integer, format: int32, nullable: true }
+        rep_max: { type: integer, format: int32, nullable: true }
+        notes: { type: string, nullable: true }
+        tags: { type: array, items: { $ref: "#/components/schemas/ProgramTag" } }
+    ProgramDay:
+      type: object
+      required: [id, name, position, exercises]
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        position: { type: integer, format: int32 }
+        exercises: { type: array, items: { $ref: "#/components/schemas/ProgramExercise" } }
+    Program:
+      type: object
+      required: [id, name, description, created_at, updated_at, days]
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        description: { type: string, nullable: true }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+        days: { type: array, items: { $ref: "#/components/schemas/ProgramDay" } }
+    ProgramCreate:
+      type: object
+      required: [name]
+      properties:
+        name: { type: string, description: "1 to 60 characters." }
+        description: { type: string, description: "Up to 500 characters." }
+    ProgramUpdate:
+      type: object
+      properties:
+        name: { type: string }
+        description: { type: string }
+    ProgramDayCreate:
+      type: object
+      required: [name]
+      properties:
+        name: { type: string, description: "1 to 40 characters." }
+    ProgramExerciseCreate:
+      type: object
+      required: [exercise_id]
+      properties:
+        exercise_id: { type: string, format: uuid }
+        tag_ids: { type: array, items: { type: string, format: uuid } }
+        target_sets: { type: integer, format: int32, description: "1 to 20." }
+        rep_min: { type: integer, format: int32, description: "1 to 100." }
+        rep_max: { type: integer, format: int32, description: "1 to 100; not below rep_min." }
+        notes: { type: string, description: "Up to 500 characters." }
+    ProgramExerciseTargets:
+      type: object
+      properties:
+        target_sets: { type: integer, format: int32, nullable: true }
+        rep_min: { type: integer, format: int32, nullable: true }
+        rep_max: { type: integer, format: int32, nullable: true }
+        notes: { type: string, nullable: true }
+    ProgramLayout:
+      type: object
+      required: [days]
+      properties:
+        days:
+          type: array
+          description: The days in their new order, each with the ids of its exercises in order.
+          items:
+            type: object
+            required: [id, exercise_ids]
+            properties:
+              id: { type: string, format: uuid }
+              exercise_ids: { type: array, items: { type: string, format: uuid } }
+    # <<< programs
