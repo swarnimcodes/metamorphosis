@@ -1480,6 +1480,79 @@ paths:
         "400": { $ref: "#/components/responses/BadRequest" }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "404": { $ref: "#/components/responses/NotFound" }
+  /split-templates:
+    get:
+      operationId: listSplitTemplates
+      tags: [programs]
+      summary: "The splits admins offer to everyone, in the order they were made."
+      responses:
+        "200":
+          description: Template summaries.
+          content:
+            application/json:
+              schema: { type: array, items: { $ref: "#/components/schemas/SplitTemplateSummary" } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+  /split-templates/{id}:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+    get:
+      operationId: getSplitTemplate
+      tags: [programs]
+      summary: "One template with its days and exercises."
+      responses:
+        "200":
+          description: The template.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Program" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /split-templates/{id}/use:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+    post:
+      operationId: useSplitTemplate
+      tags: [programs]
+      summary: "Copies a template into the caller's account as an ordinary split."
+      description: "With `follow` the copy also becomes the split being followed. Later changes to the template never reach the copy. Counts toward the 20 splits an account can keep (409 `too_many_programs`)."
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/SplitTemplateUse" }
+      responses:
+        "201":
+          description: The caller's new split.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Program" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409":
+          description: Clashes with the account as it is now (see `code`).
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+  /admin/split-templates:
+    post:
+      operationId: createSplitTemplate
+      tags: [programs]
+      summary: "Admins: starts an empty template, owned by the caller and edited like any split."
+      description: "A template can only hold catalog exercises. Delete it with the ordinary split delete."
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ProgramCreate" }
+      responses:
+        "201":
+          description: The new template.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Program" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
   # <<< programs
 
 components:
@@ -2170,11 +2243,12 @@ components:
         exercises: { type: array, items: { $ref: "#/components/schemas/ProgramExercise" } }
     Program:
       type: object
-      required: [id, name, description, created_at, updated_at, days]
+      required: [id, name, description, is_template, created_at, updated_at, days]
       properties:
         id: { type: string, format: uuid }
         name: { type: string }
         description: { type: string, nullable: true }
+        is_template: { type: boolean, description: "Offered to everyone as a starting point; made and edited by an admin." }
         created_at: { type: string, format: date-time }
         updated_at: { type: string, format: date-time }
         days: { type: array, items: { $ref: "#/components/schemas/ProgramDay" } }
@@ -2239,4 +2313,18 @@ components:
               id: { type: string, format: uuid }
               last_done_at: { type: string, format: date-time, nullable: true }
         next_day_id: { type: string, format: uuid, nullable: true }
+    SplitTemplateSummary:
+      type: object
+      required: [id, name, description, mine, day_count, exercise_count]
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        description: { type: string, nullable: true }
+        mine: { type: boolean, description: "Whether the caller owns it, and so can edit or delete it." }
+        day_count: { type: integer, format: int64 }
+        exercise_count: { type: integer, format: int64 }
+    SplitTemplateUse:
+      type: object
+      properties:
+        follow: { type: boolean, description: "Also follow the new split. Default false." }
     # <<< programs

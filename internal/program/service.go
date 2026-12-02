@@ -68,6 +68,13 @@ type Store interface {
 	InsertEnrollment(ctx context.Context, arg db.InsertEnrollmentParams) error
 	EndProgramEnrollments(ctx context.Context, programID uuid.UUID) error
 	LastDoneByDay(ctx context.Context, arg db.LastDoneByDayParams) ([]db.LastDoneByDayRow, error)
+	GetTemplate(ctx context.Context, id uuid.UUID) (db.GetTemplateRow, error)
+	ListTemplates(ctx context.Context, userID uuid.UUID) ([]db.ListTemplatesRow, error)
+	InsertTemplate(ctx context.Context, arg db.InsertTemplateParams) (uuid.UUID, error)
+	InsertProgramCopy(ctx context.Context, arg db.InsertProgramCopyParams) (uuid.UUID, error)
+	ProgramIsTemplate(ctx context.Context, id uuid.UUID) (bool, error)
+	ProgramUserRole(ctx context.Context, id uuid.UUID) (db.UserRole, error)
+	ResolveOfficialExercise(ctx context.Context, id uuid.UUID) (uuid.UUID, error)
 }
 
 var _ Store = (*db.Queries)(nil)
@@ -132,9 +139,11 @@ type Program struct {
 	ID          uuid.UUID
 	Name        string
 	Description *string
-	CreatedAt   time.Time
-	UpdatedAt   time.Time
-	Days        []Day
+	// IsTemplate marks a split an admin offers to everyone.
+	IsTemplate bool
+	CreatedAt  time.Time
+	UpdatedAt  time.Time
+	Days       []Day
 }
 
 // Targets are what a day asks of an exercise. Every field is optional.
@@ -495,7 +504,17 @@ func (s *Service) AddExercise(ctx context.Context, user, dayID uuid.UUID, in Add
 		if count >= maxDayExercises {
 			return domain.Conflict("too_many_exercises", "a day can have at most 30 exercises")
 		}
-		exerciseID, err := st.ResolveWorkoutExercise(ctx, db.ResolveWorkoutExerciseParams{ID: *in.ExerciseID, UserID: user})
+		isTemplate, err := st.ProgramIsTemplate(ctx, programID)
+		if err != nil {
+			return err
+		}
+		var exerciseID uuid.UUID
+		if isTemplate {
+			// Everyone gets a copy of a template, so it can only hold exercises everyone has.
+			exerciseID, err = st.ResolveOfficialExercise(ctx, *in.ExerciseID)
+		} else {
+			exerciseID, err = st.ResolveWorkoutExercise(ctx, db.ResolveWorkoutExerciseParams{ID: *in.ExerciseID, UserID: user})
+		}
 		if errors.Is(err, pgx.ErrNoRows) {
 			return domain.Invalid("unknown exercise")
 		}
@@ -649,6 +668,12 @@ func load(ctx context.Context, st Store, user, id uuid.UUID) (Program, error) {
 	if err != nil {
 		return Program{}, notFound(err)
 	}
+	return fill(ctx, st, p)
+}
+
+// fill adds the days, exercises and tags to a program row.
+func fill(ctx context.Context, st Store, p db.GetProgramRow) (Program, error) {
+	id := p.ID
 	days, err := st.ListProgramDays(ctx, id)
 	if err != nil {
 		return Program{}, err
@@ -665,7 +690,7 @@ func load(ctx context.Context, st Store, user, id uuid.UUID) (Program, error) {
 	for _, t := range tagRows {
 		tags[t.ProgramDayExerciseID] = append(tags[t.ProgramDayExerciseID], Tag{ID: t.TagID, Slug: t.Slug, Name: t.Name, Category: t.Category})
 	}
-	out := Program{ID: p.ID, Name: p.Name, Description: p.Description, CreatedAt: p.CreatedAt, UpdatedAt: p.UpdatedAt, Days: make([]Day, 0, len(days))}
+	out := Program{ID: p.ID, Name: p.Name, Description: p.Description, IsTemplate: p.IsTemplate, CreatedAt: p.CreatedAt, UpdatedAt: p.UpdatedAt, Days: make([]Day, 0, len(days))}
 	byDay := make(map[uuid.UUID]int, len(days))
 	for _, d := range days {
 		byDay[d.ID] = len(out.Days)
@@ -686,4 +711,149 @@ func load(ctx context.Context, st Store, user, id uuid.UUID) (Program, error) {
 		})
 	}
 	return out, nil
+}
+
+// TemplateSummary is a template in a list.
+type TemplateSummary struct {
+	ID            uuid.UUID
+	Name          string
+	Description   *string
+	Mine          bool
+	DayCount      int64
+	ExerciseCount int64
+}
+
+// Templates lists the splits admins offer, in the order they were made.
+func (s *Service) Templates(ctx context.Context, user uuid.UUID) ([]TemplateSummary, error) {
+	rows, err := s.store.ListTemplates(ctx, user)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]TemplateSummary, 0, len(rows))
+	for _, r := range rows {
+		out = append(out, TemplateSummary(r))
+	}
+	return out, nil
+}
+
+// Template is one template with its days and exercises, readable by everyone.
+func (s *Service) Template(ctx context.Context, id uuid.UUID) (Program, error) {
+	row, err := s.store.GetTemplate(ctx, id)
+	if err != nil {
+		return Program{}, notFound(err)
+	}
+	return fill(ctx, s.store, db.GetProgramRow(row))
+}
+
+// CreateTemplate starts an empty template. Only admins make them; they are edited like any split by their owner.
+func (s *Service) CreateTemplate(ctx context.Context, user uuid.UUID, templateName string, description *string) (Program, error) {
+	role, err := s.store.ProgramUserRole(ctx, user)
+	if err != nil {
+		return Program{}, notFound(err)
+	}
+	if role != db.UserRoleAdmin {
+		return Program{}, domain.Forbidden("forbidden", "only admins can make templates")
+	}
+	n, err := name("name", templateName, maxProgramName)
+	if err != nil {
+		return Program{}, err
+	}
+	d, err := text("description", description, maxDescription)
+	if err != nil {
+		return Program{}, err
+	}
+	id, err := s.store.InsertTemplate(ctx, db.InsertTemplateParams{UserID: user, Name: n, Description: d})
+	if err != nil {
+		return Program{}, err
+	}
+	return load(ctx, s.store, user, id)
+}
+
+// UseTemplate copies a template into the caller's account as an ordinary split, and follows it when asked. An
+// exercise the caller cannot use (a retired one resolves to its replacement) is left out. Later changes to the
+// template never reach the copy.
+func (s *Service) UseTemplate(ctx context.Context, user, templateID uuid.UUID, follow bool) (Program, error) {
+	var id uuid.UUID
+	err := s.tx(ctx, func(st Store) error {
+		tpl, err := st.GetTemplate(ctx, templateID)
+		if err != nil {
+			return notFound(err)
+		}
+		count, err := st.CountPrograms(ctx, user)
+		if err != nil {
+			return err
+		}
+		if count >= maxPrograms {
+			return domain.Conflict("too_many_programs", "you have as many splits as you can keep: delete one first")
+		}
+		days, err := st.ListProgramDays(ctx, templateID)
+		if err != nil {
+			return err
+		}
+		exercises, err := st.ListProgramDayExercises(ctx, templateID)
+		if err != nil {
+			return err
+		}
+		tagRows, err := st.ListProgramDayTags(ctx, templateID)
+		if err != nil {
+			return err
+		}
+		tags := map[uuid.UUID][]uuid.UUID{}
+		for _, t := range tagRows {
+			tags[t.ProgramDayExerciseID] = append(tags[t.ProgramDayExerciseID], t.TagID)
+		}
+		id, err = st.InsertProgramCopy(ctx, db.InsertProgramCopyParams{
+			UserID: user, Name: tpl.Name, Description: tpl.Description, ForkedFromID: uuid.NullUUID{UUID: templateID, Valid: true},
+		})
+		if err != nil {
+			return err
+		}
+		newDay := make(map[uuid.UUID]uuid.UUID, len(days))
+		for _, d := range days {
+			newDay[d.ID], err = st.InsertProgramDay(ctx, db.InsertProgramDayParams{ProgramID: id, Name: d.Name, Position: d.Position})
+			if err != nil {
+				return err
+			}
+		}
+		position := map[uuid.UUID]int32{}
+		for _, e := range exercises {
+			day, ok := newDay[e.ProgramDayID]
+			if !ok {
+				continue
+			}
+			exerciseID, err := st.ResolveWorkoutExercise(ctx, db.ResolveWorkoutExerciseParams{ID: e.ExerciseID, UserID: user})
+			if errors.Is(err, pgx.ErrNoRows) {
+				continue
+			}
+			if err != nil {
+				return err
+			}
+			position[day]++
+			copyID, err := st.InsertProgramDayExercise(ctx, db.InsertProgramDayExerciseParams{
+				ProgramDayID: day, ExerciseID: exerciseID, Position: position[day],
+				TargetSets: e.TargetSets, RepMin: e.RepMin, RepMax: e.RepMax, Notes: e.Notes,
+			})
+			if err != nil {
+				return err
+			}
+			tagIDs := tags[e.ID]
+			if tagIDs == nil {
+				tagIDs = []uuid.UUID{}
+			}
+			if err := st.InsertProgramDayExerciseTags(ctx, db.InsertProgramDayExerciseTagsParams{ProgramDayExerciseID: copyID, TagIds: tagIDs}); err != nil {
+				return err
+			}
+		}
+		if follow {
+			if err := st.EndUserEnrollments(ctx, user); err != nil {
+				return err
+			}
+			return st.InsertEnrollment(ctx, db.InsertEnrollmentParams{UserID: user, ProgramID: id})
+		}
+		return nil
+	})
+	if err != nil {
+		return Program{}, err
+	}
+	return load(ctx, s.store, user, id)
 }

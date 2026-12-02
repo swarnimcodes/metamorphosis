@@ -603,6 +603,8 @@ type Program struct {
 	CreatedAt    time.Time     `json:"created_at"`
 	UpdatedAt    time.Time     `json:"updated_at"`
 	DeletedAt    *time.Time    `json:"deleted_at"`
+	// Offered to every user as a starting point. Owned and edited by an admin; using one copies it (forked_from_id).
+	IsTemplate bool `json:"is_template"`
 }
 
 type ProgramDay struct {
