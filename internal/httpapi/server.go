@@ -28,6 +28,7 @@ type Server struct {
 	gymsAPI
 	exercisesAPI
 	workoutsAPI
+	programsAPI
 	socialAPI
 	adminAPI
 	statsAPI
@@ -42,6 +43,7 @@ func Register(r chi.Router, d Deps) {
 		gymsAPI:       newGymsAPI(d, q),
 		exercisesAPI:  newExercisesAPI(d, q),
 		workoutsAPI:   newWorkoutsAPI(d, q),
+		programsAPI:   newProgramsAPI(d, q),
 		socialAPI:     newSocialAPI(d, q),
 		adminAPI:      newAdminAPI(d, q),
 		statsAPI:      newStatsAPI(d, q),
