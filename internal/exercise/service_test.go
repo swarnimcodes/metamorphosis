@@ -58,8 +58,8 @@ type fakeStore struct {
 	byName   map[string][]db.SearchExercisesRow // by normalised query text as passed in
 	asked    []string
 	suggest  []db.ExercisesSuggestingTagsRow
-	links    []db.ExerciseVariationTag
-	curated  []db.ExerciseVariationTag
+	links    []db.ExerciseTagLinksRow
+	curated  []db.ExerciseVariationLinksRow
 	tagNames []db.TagNamesRow
 	maxRows  int32
 }
@@ -74,11 +74,11 @@ func (f *fakeStore) ExercisesSuggestingTags(context.Context, db.ExercisesSuggest
 	return f.suggest, nil
 }
 
-func (f *fakeStore) ExerciseTagLinks(context.Context, db.ExerciseTagLinksParams) ([]db.ExerciseVariationTag, error) {
+func (f *fakeStore) ExerciseTagLinks(context.Context, db.ExerciseTagLinksParams) ([]db.ExerciseTagLinksRow, error) {
 	return f.links, nil
 }
-func (f *fakeStore) ExerciseVariationLinks(_ context.Context, ids []uuid.UUID) ([]db.ExerciseVariationTag, error) {
-	var out []db.ExerciseVariationTag
+func (f *fakeStore) ExerciseVariationLinks(_ context.Context, ids []uuid.UUID) ([]db.ExerciseVariationLinksRow, error) {
+	var out []db.ExerciseVariationLinksRow
 	for _, l := range f.curated {
 		if slices.Contains(ids, l.ExerciseID) {
 			out = append(out, l)
@@ -136,7 +136,7 @@ func TestTagWordsAreStrippedAndSuggestedWhereTheCatalogListsThem(t *testing.T) {
 	f := newFake()
 	f.byName["Preacher Curl"] = []db.SearchExercisesRow{row(3, "Preacher Thing", false)}
 	f.byName["curl"] = []db.SearchExercisesRow{row(1, "Bicep Curl", false), row(2, "Hammer Curl", false)}
-	f.links = []db.ExerciseVariationTag{{ExerciseID: id(1), TagID: id(100)}}
+	f.links = []db.ExerciseTagLinksRow{{ExerciseID: id(1), TagID: id(100)}}
 	got, err := NewService(f).Search(context.Background(), uuid.New(), "Preacher Curl", nil)
 	if err != nil {
 		t.Fatal(err)
@@ -167,7 +167,7 @@ func TestOnlyTagWordsListNameMatchesThenTagOnlyExercisesByName(t *testing.T) {
 		{ID: id(3), Name: "Bicep Curl", Kind: "weight_reps", Status: "official"},
 		{ID: id(2), Name: "Arm Curl", Kind: "weight_reps", Status: "official"},
 	}
-	f.links = []db.ExerciseVariationTag{{ExerciseID: id(1), TagID: id(100)}, {ExerciseID: id(2), TagID: id(100)}, {ExerciseID: id(3), TagID: id(100)}}
+	f.links = []db.ExerciseTagLinksRow{{ExerciseID: id(1), TagID: id(100)}, {ExerciseID: id(2), TagID: id(100)}, {ExerciseID: id(3), TagID: id(100)}}
 	got, _ := NewService(f).Search(context.Background(), uuid.New(), "preacher", nil)
 	if !slices.Equal(names(got), []string{"Preacher Named", "Zed Curl", "Arm Curl", "Bicep Curl"}) {
 		t.Fatalf("order %v", names(got))

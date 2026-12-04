@@ -63,6 +63,7 @@ const (
 	ExerciseKindBodyweightReps ExerciseKind = "bodyweight_reps"
 	ExerciseKindDuration       ExerciseKind = "duration"
 	ExerciseKindDistance       ExerciseKind = "distance"
+	ExerciseKindAssistedReps   ExerciseKind = "assisted_reps"
 )
 
 func (e *ExerciseKind) Scan(src interface{}) error {
@@ -508,6 +509,8 @@ type ExerciseMuscle struct {
 type ExerciseVariationTag struct {
 	ExerciseID uuid.UUID `json:"exercise_id"`
 	TagID      uuid.UUID `json:"tag_id"`
+	// When set, an entry of this exercise with this tag logs as this kind instead of the exercise's own. Null keeps the exercise's kind.
+	Kind *ExerciseKind `json:"kind"`
 }
 
 // A friend request (pending) or a friendship (accepted). Deleting the row cancels, declines or unfriends.

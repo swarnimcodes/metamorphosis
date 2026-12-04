@@ -48,7 +48,7 @@ func TestExerciseSearchShapeAndLimits(t *testing.T) {
 		isTrue(t, "slug is a string", e.Get("slug").IsString())
 		isTrue(t, "name is a string", e.Get("name").IsString() && e.Get("name").Str() != "")
 		isTrue(t, "kind is one of the exercise kinds",
-			contains([]string{"weight_reps", "bodyweight_reps", "duration", "distance"}, e.Get("kind").Str()))
+			contains([]string{"weight_reps", "bodyweight_reps", "assisted_reps", "duration", "distance"}, e.Get("kind").Str()))
 		str(t, "status", e.Get("status"), "official")
 		emptyArray(t, "suggested_tag_ids", e.Get("suggested_tag_ids"))
 		isTrue(t, "variation_tag_ids is an array", e.Get("variation_tag_ids").IsArray())

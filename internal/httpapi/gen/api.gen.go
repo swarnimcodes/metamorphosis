@@ -393,7 +393,7 @@ type Error struct {
 type Exercise struct {
 	Id openapi_types.UUID `json:"id"`
 
-	// Kind weight_reps, bodyweight_reps, duration or distance.
+	// Kind weight_reps, bodyweight_reps (weight is added to the body), assisted_reps (weight is the assistance: less is stronger, and it adds no volume), duration or distance.
 	Kind string  `json:"kind"`
 	Name string  `json:"name"`
 	Slug *string `json:"slug"`
@@ -767,15 +767,17 @@ type ProgramExercise struct {
 	ExerciseName string             `json:"exercise_name"`
 
 	// Id This exercise on this day (not the catalog exercise).
-	Id         openapi_types.UUID `json:"id"`
-	Kind       string             `json:"kind"`
-	Notes      *string            `json:"notes"`
-	Position   int32              `json:"position"`
-	RepMax     *int32             `json:"rep_max"`
-	RepMin     *int32             `json:"rep_min"`
-	Tags       []ProgramTag       `json:"tags"`
-	TargetSets *int32             `json:"target_sets"`
-	VariantKey string             `json:"variant_key"`
+	Id openapi_types.UUID `json:"id"`
+
+	// Kind What a set records for this entry: the exercise's kind, or its variation's when that variation logs differently.
+	Kind       string       `json:"kind"`
+	Notes      *string      `json:"notes"`
+	Position   int32        `json:"position"`
+	RepMax     *int32       `json:"rep_max"`
+	RepMin     *int32       `json:"rep_min"`
+	Tags       []ProgramTag `json:"tags"`
+	TargetSets *int32       `json:"target_sets"`
+	VariantKey string       `json:"variant_key"`
 }
 
 // ProgramExerciseCreate defines model for ProgramExerciseCreate.
@@ -859,15 +861,19 @@ type ProgressPoint struct {
 	Date          openapi_types.Date `json:"date"`
 
 	// SetList The session's working sets, in the order they were done.
-	SetList        []ProgressSet      `json:"set_list"`
-	Sets           int64              `json:"sets"`
-	TopReps        *int32             `json:"top_reps"`
-	TopWeightKg    *float64           `json:"top_weight_kg"`
-	TotalDistanceM *float64           `json:"total_distance_m"`
-	TotalDurationS *int64             `json:"total_duration_s"`
-	TotalReps      *int64             `json:"total_reps"`
-	VolumeKg       *float64           `json:"volume_kg"`
-	WorkoutId      openapi_types.UUID `json:"workout_id"`
+	SetList []ProgressSet `json:"set_list"`
+	Sets    int64         `json:"sets"`
+	TopReps *int32        `json:"top_reps"`
+
+	// TopWeightKg The heaviest weight; for assisted_reps the least assistance.
+	TopWeightKg    *float64 `json:"top_weight_kg"`
+	TotalDistanceM *float64 `json:"total_distance_m"`
+	TotalDurationS *int64   `json:"total_duration_s"`
+	TotalReps      *int64   `json:"total_reps"`
+
+	// VolumeKg Null for assisted_reps.
+	VolumeKg  *float64           `json:"volume_kg"`
+	WorkoutId openapi_types.UUID `json:"workout_id"`
 }
 
 // ProgressRecords defines model for ProgressRecords.
@@ -877,16 +883,20 @@ type ProgressRecords struct {
 	BestE1rmKg    *ProgressNumberRecord `json:"best_e1rm_kg"`
 	BestVolumeKg  *ProgressNumberRecord `json:"best_volume_kg"`
 	TopReps       *ProgressCountRecord  `json:"top_reps"`
-	TopWeightKg   *ProgressNumberRecord `json:"top_weight_kg"`
+
+	// TopWeightKg The heaviest weight; for assisted_reps the least assistance.
+	TopWeightKg *ProgressNumberRecord `json:"top_weight_kg"`
 }
 
 // ProgressResponse defines model for ProgressResponse.
 type ProgressResponse struct {
 	ExerciseId openapi_types.UUID `json:"exercise_id"`
-	Kind       string             `json:"kind"`
-	Name       string             `json:"name"`
-	Points     []ProgressPoint    `json:"points"`
-	Records    ProgressRecords    `json:"records"`
+
+	// Kind With variant_key, that variant's kind; across every variant, the kind they share, or the exercise's own when they record different things.
+	Kind    string          `json:"kind"`
+	Name    string          `json:"name"`
+	Points  []ProgressPoint `json:"points"`
+	Records ProgressRecords `json:"records"`
 
 	// VariantKey Null when every variant is combined
 	VariantKey *string `json:"variant_key"`
@@ -1002,7 +1012,9 @@ type SplitTemplateUse struct {
 
 // StatsLoggedExercise defines model for StatsLoggedExercise.
 type StatsLoggedExercise struct {
-	ExerciseId    openapi_types.UUID `json:"exercise_id"`
+	ExerciseId openapi_types.UUID `json:"exercise_id"`
+
+	// Kind What a set records in this variant: the exercise's kind, or its variation's when that variation logs differently.
 	Kind          string             `json:"kind"`
 	LastPerformed openapi_types.Date `json:"last_performed"`
 	Name          string             `json:"name"`
@@ -1067,15 +1079,17 @@ type WorkoutCreate struct {
 
 // WorkoutExercise defines model for WorkoutExercise.
 type WorkoutExercise struct {
-	ExerciseId    openapi_types.UUID `json:"exercise_id"`
-	ExerciseName  string             `json:"exercise_name"`
-	Id            openapi_types.UUID `json:"id"`
-	Kind          string             `json:"kind"`
-	Notes         *string            `json:"notes"`
-	Position      int32              `json:"position"`
-	Sets          []WorkoutSet       `json:"sets"`
-	SupersetGroup *int32             `json:"superset_group"`
-	Tags          []WorkoutTag       `json:"tags"`
+	ExerciseId   openapi_types.UUID `json:"exercise_id"`
+	ExerciseName string             `json:"exercise_name"`
+	Id           openapi_types.UUID `json:"id"`
+
+	// Kind What a set records for this entry: the exercise's kind, or its variation's when that variation logs differently (Back Extension + machine is weight_reps).
+	Kind          string       `json:"kind"`
+	Notes         *string      `json:"notes"`
+	Position      int32        `json:"position"`
+	Sets          []WorkoutSet `json:"sets"`
+	SupersetGroup *int32       `json:"superset_group"`
+	Tags          []WorkoutTag `json:"tags"`
 
 	// VariantKey Sorted tag slugs joined by "+"; empty when untagged.
 	VariantKey string `json:"variant_key"`

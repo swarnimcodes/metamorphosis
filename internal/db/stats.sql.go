@@ -77,7 +77,7 @@ func (q *Queries) StatsExerciseSets(ctx context.Context, arg StatsExerciseSetsPa
 }
 
 const statsLoggedExercises = `-- name: StatsLoggedExercises :many
-select c.id as exercise_id, c.name, c.kind, we.variant_key,
+select c.id as exercise_id, c.name, effective_kind(c.id, we.variant_key) as kind, we.variant_key,
        count(distinct w.id) as sessions,
        ((array_agg(w.started_at at time zone coalesce(w.timezone, $1::text) order by w.started_at desc))[1])::date as last_performed
   from workout_exercises we
@@ -87,7 +87,7 @@ select c.id as exercise_id, c.name, c.kind, we.variant_key,
  where w.user_id = $2 and w.deleted_at is null and we.deleted_at is null
    and exists (select 1 from sets s
                 where s.workout_exercise_id = we.id and s.deleted_at is null and s.set_type <> 'warmup')
- group by c.id, c.name, c.kind, we.variant_key
+ group by c.id, c.name, we.variant_key
  order by max(w.started_at) desc, c.name, we.variant_key
 `
 
@@ -131,6 +131,39 @@ func (q *Queries) StatsLoggedExercises(ctx context.Context, arg StatsLoggedExerc
 		return nil, err
 	}
 	return items, nil
+}
+
+const statsProgressKind = `-- name: StatsProgressKind :one
+select coalesce(
+    case when $1::text is not null
+         then effective_kind($2, $1::text)
+    end,
+    (select min(k)
+       from (select distinct effective_kind($2, we.variant_key) as k
+               from workout_exercises we
+               join workouts w on w.id = we.workout_id
+              where w.user_id = $3 and w.deleted_at is null and we.deleted_at is null
+                and we.exercise_id in (select x.id from exercises x where x.id = $2 or x.merged_into_id = $2)
+                and exists (select 1 from sets s
+                             where s.workout_exercise_id = we.id and s.deleted_at is null and s.set_type <> 'warmup')) d
+     having count(*) = 1),
+    effective_kind($2, '')
+)::text as kind
+`
+
+type StatsProgressKindParams struct {
+	VariantKey *string   `json:"variant_key"`
+	ExerciseID uuid.UUID `json:"exercise_id"`
+	UserID     uuid.UUID `json:"user_id"`
+}
+
+// The kind a progress view reports. One variant: that variant's kind. Every variant (null): the kind they share, or
+// the exercise's own when the logged variants record different things.
+func (q *Queries) StatsProgressKind(ctx context.Context, arg StatsProgressKindParams) (string, error) {
+	row := q.db.QueryRow(ctx, statsProgressKind, arg.VariantKey, arg.ExerciseID, arg.UserID)
+	var kind string
+	err := row.Scan(&kind)
+	return kind, err
 }
 
 const statsResolveExercise = `-- name: StatsResolveExercise :one
@@ -254,7 +287,9 @@ const statsWorkoutsInWindow = `-- name: StatsWorkoutsInWindow :many
 select w.id as workout_id,
        (w.started_at at time zone coalesce(w.timezone, $1::text))::date as day,
        count(s.id) filter (where s.set_type <> 'warmup') as sets,
-       coalesce(sum(coalesce(s.weight_kg, 0) * coalesce(s.reps, 0)) filter (where s.set_type <> 'warmup'), 0)::numeric as volume
+       coalesce(sum(coalesce(s.weight_kg, 0) * coalesce(s.reps, 0))
+                filter (where s.set_type <> 'warmup' and effective_kind(we.exercise_id, we.variant_key) <> 'assisted_reps'),
+                0)::numeric as volume
   from workouts w
   join workout_exercises we on we.workout_id = w.id and we.deleted_at is null
   join sets s on s.workout_exercise_id = we.id and s.deleted_at is null
@@ -278,7 +313,8 @@ type StatsWorkoutsInWindowRow struct {
 	Volume    decimal.Decimal `json:"volume"`
 }
 
-// One row per counted workout in the window, with its working-set count and volume.
+// One row per counted workout in the window, with its working-set count and volume. An assisted exercise's weight is
+// the assistance, not weight lifted, so it adds no volume.
 func (q *Queries) StatsWorkoutsInWindow(ctx context.Context, arg StatsWorkoutsInWindowParams) ([]StatsWorkoutsInWindowRow, error) {
 	rows, err := q.db.Query(ctx, statsWorkoutsInWindow,
 		arg.Tz,

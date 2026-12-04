@@ -42,7 +42,7 @@ select id, name, position from program_days
  order by position, id;
 
 -- name: ListProgramDayExercises :many
-select x.id, x.program_day_id, x.exercise_id, e.name as exercise_name, e.slug as exercise_slug, e.kind::text as kind, x.position,
+select x.id, x.program_day_id, x.exercise_id, e.name as exercise_name, e.slug as exercise_slug, effective_kind(e.id, x.variant_key)::text as kind, x.position,
        x.variant_key, x.target_sets, x.rep_min, x.rep_max, x.notes
   from program_day_exercises x
   join program_days d on d.id = x.program_day_id and d.deleted_at is null

@@ -29,6 +29,7 @@ type Store interface {
 	StatsVariationTagNames(ctx context.Context) ([]db.StatsVariationTagNamesRow, error)
 	StatsResolveExercise(ctx context.Context, arg db.StatsResolveExerciseParams) (db.StatsResolveExerciseRow, error)
 	StatsExerciseSets(ctx context.Context, arg db.StatsExerciseSetsParams) ([]db.StatsExerciseSetsRow, error)
+	StatsProgressKind(ctx context.Context, arg db.StatsProgressKindParams) (string, error)
 }
 
 type Service struct{ store Store }
@@ -157,6 +158,11 @@ func (s *Service) Progress(ctx context.Context, user, exercise uuid.UUID, varian
 	if err != nil {
 		return Progress{}, err
 	}
+	// A variation can log as a different kind (Back Extension on the machine records the stack, not added weight).
+	kind, err := s.store.StatsProgressKind(ctx, db.StatsProgressKindParams{ExerciseID: ex.ID, UserID: user, VariantKey: variantKey})
+	if err != nil {
+		return Progress{}, err
+	}
 	rows, err := s.store.StatsExerciseSets(ctx, db.StatsExerciseSetsParams{UserID: user, Tz: tz, ExerciseID: ex.ID, VariantKey: variantKey})
 	if err != nil {
 		return Progress{}, err
@@ -167,7 +173,7 @@ func (s *Service) Progress(ctx context.Context, user, exercise uuid.UUID, varian
 	var sets []Set
 	flush := func(i int) {
 		if len(sets) > 0 {
-			points = append(points, PointOf(rows[i-1].Day, rows[i-1].WorkoutID, sets))
+			points = append(points, PointFor(kind, rows[i-1].Day, rows[i-1].WorkoutID, sets))
 			sets = nil
 		}
 	}
@@ -179,8 +185,8 @@ func (s *Service) Progress(ctx context.Context, user, exercise uuid.UUID, varian
 	}
 	flush(len(rows))
 	return Progress{
-		ExerciseID: ex.ID, Name: ex.Name, Kind: string(ex.Kind), VariantKey: variantKey,
-		Points: points, Records: RecordsOf(points),
+		ExerciseID: ex.ID, Name: ex.Name, Kind: kind, VariantKey: variantKey,
+		Points: points, Records: RecordsFor(kind, points),
 	}, nil
 }
 
