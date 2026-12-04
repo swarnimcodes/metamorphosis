@@ -420,7 +420,7 @@ func (q *Queries) ListPlannedTagIDs(ctx context.Context, programDayID uuid.UUID)
 }
 
 const listWorkoutExercises = `-- name: ListWorkoutExercises :many
-select we.id, we.exercise_id, e.name as exercise_name, e.kind, we.position, we.variant_key, we.superset_group, we.notes, we.weight_unit
+select we.id, we.exercise_id, e.name as exercise_name, effective_kind(e.id, we.variant_key) as kind, we.position, we.variant_key, we.superset_group, we.notes, we.weight_unit
   from workout_exercises we
   join exercises e on e.id = we.exercise_id
  where we.workout_id = $1 and we.deleted_at is null

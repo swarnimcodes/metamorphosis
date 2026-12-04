@@ -2006,7 +2006,7 @@ components:
         id: { type: string, format: uuid }
         slug: { type: string, nullable: true }
         name: { type: string }
-        kind: { type: string, description: "weight_reps, bodyweight_reps, duration or distance." }
+        kind: { type: string, description: "weight_reps, bodyweight_reps (weight is added to the body), assisted_reps (weight is the assistance: less is stronger, and it adds no volume), duration or distance." }
         status: { type: string, description: "official or user." }
         suggested_tag_ids:
           type: array
@@ -2070,7 +2070,7 @@ components:
         id: { type: string, format: uuid }
         exercise_id: { type: string, format: uuid }
         exercise_name: { type: string }
-        kind: { type: string }
+        kind: { type: string, description: "What a set records for this entry: the exercise's kind, or its variation's when that variation logs differently (Back Extension + machine is weight_reps)." }
         position: { type: integer, format: int32 }
         variant_key: { type: string, description: 'Sorted tag slugs joined by "+"; empty when untagged.' }
         superset_group: { type: integer, format: int32, nullable: true }
@@ -2216,7 +2216,7 @@ components:
       properties:
         exercise_id: { type: string, format: uuid }
         name: { type: string }
-        kind: { type: string }
+        kind: { type: string, description: "What a set records in this variant: the exercise's kind, or its variation's when that variation logs differently." }
         variant_key: { type: string, description: Empty means untagged. }
         variant_label: { type: string }
         sessions: { type: integer, format: int64 }
@@ -2229,8 +2229,8 @@ components:
         date: { type: string, format: date }
         workout_id: { type: string, format: uuid }
         sets: { type: integer, format: int64 }
-        volume_kg: { type: number, format: double, nullable: true }
-        top_weight_kg: { type: number, format: double, nullable: true }
+        volume_kg: { type: number, format: double, nullable: true, description: Null for assisted_reps. }
+        top_weight_kg: { type: number, format: double, nullable: true, description: "The heaviest weight; for assisted_reps the least assistance." }
         best_e1rm_kg: { type: number, format: double, nullable: true }
         top_reps: { type: integer, format: int32, nullable: true }
         total_reps: { type: integer, format: int64, nullable: true }
@@ -2266,7 +2266,7 @@ components:
       type: object
       required: [top_weight_kg, best_e1rm_kg, best_volume_kg, top_reps, best_duration_s, best_distance_m]
       properties:
-        top_weight_kg: { allOf: [{ $ref: "#/components/schemas/ProgressNumberRecord" }], nullable: true }
+        top_weight_kg: { allOf: [{ $ref: "#/components/schemas/ProgressNumberRecord" }], nullable: true, description: "The heaviest weight; for assisted_reps the least assistance." }
         best_e1rm_kg: { allOf: [{ $ref: "#/components/schemas/ProgressNumberRecord" }], nullable: true }
         best_volume_kg: { allOf: [{ $ref: "#/components/schemas/ProgressNumberRecord" }], nullable: true }
         top_reps: { allOf: [{ $ref: "#/components/schemas/ProgressCountRecord" }], nullable: true }
@@ -2278,7 +2278,7 @@ components:
       properties:
         exercise_id: { type: string, format: uuid }
         name: { type: string }
-        kind: { type: string }
+        kind: { type: string, description: "With variant_key, that variant's kind; across every variant, the kind they share, or the exercise's own when they record different things." }
         variant_key: { type: string, nullable: true, description: Null when every variant is combined, else the key echoed back. }
         points: { type: array, items: { $ref: "#/components/schemas/ProgressPoint" } }
         records: { $ref: "#/components/schemas/ProgressRecords" }
@@ -2310,7 +2310,7 @@ components:
         id: { type: string, format: uuid, description: "This exercise on this day (not the catalog exercise)." }
         exercise_id: { type: string, format: uuid }
         exercise_name: { type: string }
-        kind: { type: string }
+        kind: { type: string, description: "What a set records for this entry: the exercise's kind, or its variation's when that variation logs differently." }
         position: { type: integer, format: int32 }
         variant_key: { type: string }
         target_sets: { type: integer, format: int32, nullable: true }

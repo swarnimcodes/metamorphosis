@@ -297,6 +297,40 @@ func PointOf(day time.Time, workoutID uuid.UUID, sets []Set) Point {
 	return p
 }
 
+// KindAssisted is an exercise whose weight is the assistance (a machine's counterweight or a band): less is stronger,
+// and it is not weight lifted.
+const KindAssisted = "assisted_reps"
+
+// PointFor is PointOf for an exercise of the given kind. An assisted session's top weight is its least assistance,
+// and it has no volume or e1RM: the weight was never lifted.
+func PointFor(kind string, day time.Time, workoutID uuid.UUID, sets []Set) Point {
+	p := PointOf(day, workoutID, sets)
+	if kind != KindAssisted {
+		return p
+	}
+	var least *decimal.Decimal
+	for _, s := range sets {
+		if s.Weight != nil && (least == nil || s.Weight.LessThan(*least)) {
+			w := *s.Weight
+			least = &w
+		}
+	}
+	p.TopWeightKg = roundPtr(least, 3)
+	p.VolumeKg, p.BestE1RMKg = nil, nil
+	return p
+}
+
+// RecordsFor is RecordsOf for an exercise of the given kind; an assisted exercise's weight record is the least
+// assistance.
+func RecordsFor(kind string, points []Point) Records {
+	r := RecordsOf(points)
+	if kind == KindAssisted {
+		r.TopWeightKg = recordOf(points, func(p *Point) *decimal.Decimal { return p.TopWeightKg },
+			func(a, b decimal.Decimal) bool { return a.LessThan(b) })
+	}
+	return r
+}
+
 // Record is the best value of a figure and the day it was first reached.
 type Record[T any] struct {
 	Value T

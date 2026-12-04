@@ -21,15 +21,20 @@ type ExerciseTagLinksParams struct {
 	TagIds      []uuid.UUID `json:"tag_ids"`
 }
 
-func (q *Queries) ExerciseTagLinks(ctx context.Context, arg ExerciseTagLinksParams) ([]ExerciseVariationTag, error) {
+type ExerciseTagLinksRow struct {
+	ExerciseID uuid.UUID `json:"exercise_id"`
+	TagID      uuid.UUID `json:"tag_id"`
+}
+
+func (q *Queries) ExerciseTagLinks(ctx context.Context, arg ExerciseTagLinksParams) ([]ExerciseTagLinksRow, error) {
 	rows, err := q.db.Query(ctx, exerciseTagLinks, arg.ExerciseIds, arg.TagIds)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	var items []ExerciseVariationTag
+	var items []ExerciseTagLinksRow
 	for rows.Next() {
-		var i ExerciseVariationTag
+		var i ExerciseTagLinksRow
 		if err := rows.Scan(&i.ExerciseID, &i.TagID); err != nil {
 			return nil, err
 		}
@@ -49,16 +54,21 @@ select evt.exercise_id, evt.tag_id
  order by t.category, t.name
 `
 
+type ExerciseVariationLinksRow struct {
+	ExerciseID uuid.UUID `json:"exercise_id"`
+	TagID      uuid.UUID `json:"tag_id"`
+}
+
 // The curated variations for each exercise, in the order the picker shows them.
-func (q *Queries) ExerciseVariationLinks(ctx context.Context, exerciseIds []uuid.UUID) ([]ExerciseVariationTag, error) {
+func (q *Queries) ExerciseVariationLinks(ctx context.Context, exerciseIds []uuid.UUID) ([]ExerciseVariationLinksRow, error) {
 	rows, err := q.db.Query(ctx, exerciseVariationLinks, exerciseIds)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	var items []ExerciseVariationTag
+	var items []ExerciseVariationLinksRow
 	for rows.Next() {
-		var i ExerciseVariationTag
+		var i ExerciseVariationLinksRow
 		if err := rows.Scan(&i.ExerciseID, &i.TagID); err != nil {
 			return nil, err
 		}

@@ -50,8 +50,8 @@ type Tag struct {
 type Store interface {
 	SearchExercises(ctx context.Context, arg db.SearchExercisesParams) ([]db.SearchExercisesRow, error)
 	ExercisesSuggestingTags(ctx context.Context, arg db.ExercisesSuggestingTagsParams) ([]db.ExercisesSuggestingTagsRow, error)
-	ExerciseTagLinks(ctx context.Context, arg db.ExerciseTagLinksParams) ([]db.ExerciseVariationTag, error)
-	ExerciseVariationLinks(ctx context.Context, exerciseIds []uuid.UUID) ([]db.ExerciseVariationTag, error)
+	ExerciseTagLinks(ctx context.Context, arg db.ExerciseTagLinksParams) ([]db.ExerciseTagLinksRow, error)
+	ExerciseVariationLinks(ctx context.Context, exerciseIds []uuid.UUID) ([]db.ExerciseVariationLinksRow, error)
 	TagNames(ctx context.Context) ([]db.TagNamesRow, error)
 	ListTags(ctx context.Context) ([]db.ListTagsRow, error)
 }

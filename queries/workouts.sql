@@ -33,7 +33,7 @@ select w.id, w.title, w.gym_id, g.name as gym_name, g.area as gym_area, g.city a
  where w.id = @id and w.user_id = @user_id and w.deleted_at is null;
 
 -- name: ListWorkoutExercises :many
-select we.id, we.exercise_id, e.name as exercise_name, e.kind, we.position, we.variant_key, we.superset_group, we.notes, we.weight_unit
+select we.id, we.exercise_id, e.name as exercise_name, effective_kind(e.id, we.variant_key) as kind, we.position, we.variant_key, we.superset_group, we.notes, we.weight_unit
   from workout_exercises we
   join exercises e on e.id = we.exercise_id
  where we.workout_id = @workout_id and we.deleted_at is null

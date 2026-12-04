@@ -55,6 +55,12 @@ func (f *fakeStore) StatsResolveExercise(context.Context, db.StatsResolveExercis
 	}
 	return *f.resolved, nil
 }
+func (f *fakeStore) StatsProgressKind(context.Context, db.StatsProgressKindParams) (string, error) {
+	if f.resolved == nil {
+		return "", pgx.ErrNoRows
+	}
+	return string(f.resolved.Kind), nil
+}
 func (f *fakeStore) StatsExerciseSets(_ context.Context, a db.StatsExerciseSetsParams) ([]db.StatsExerciseSetsRow, error) {
 	f.setsArg = a
 	return f.sets, nil

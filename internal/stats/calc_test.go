@@ -384,3 +384,33 @@ func TestWindowsMovedBackFollowOneAnotherExactly(t *testing.T) {
 		t.Error("back is not clamped")
 	}
 }
+
+func TestAssistedPointsAndRecordsFavourLessAssistance(t *testing.T) {
+	id := uuid.New()
+	p := stats.PointFor(stats.KindAssisted, day("2026-11-01"), id, []stats.Set{set("30", 8), set("20", 6), set("25", 7)})
+	if p.TopWeightKg == nil || !p.TopWeightKg.Equal(dec("20")) {
+		t.Fatalf("top weight = %v, want the least assistance, 20", p.TopWeightKg)
+	}
+	if p.VolumeKg != nil || p.BestE1RMKg != nil {
+		t.Fatalf("assistance is not lifted: volume %v, e1RM %v, want nil", p.VolumeKg, p.BestE1RMKg)
+	}
+	if p.TopReps == nil || *p.TopReps != 8 {
+		t.Fatalf("top reps = %v, want 8", p.TopReps)
+	}
+
+	later := stats.PointFor(stats.KindAssisted, day("2026-11-08"), id, []stats.Set{set("15", 5)})
+	heavier := stats.PointFor(stats.KindAssisted, day("2026-11-15"), id, []stats.Set{set("25", 10)})
+	r := stats.RecordsFor(stats.KindAssisted, []stats.Point{p, later, heavier})
+	if r.TopWeightKg == nil || !r.TopWeightKg.Value.Equal(dec("15")) || ymd(r.TopWeightKg.Date) != "2026-11-08" {
+		t.Fatalf("weight record = %+v, want 15 on 2026-11-08", r.TopWeightKg)
+	}
+	if r.BestVolumeKg != nil || r.BestE1RMKg != nil {
+		t.Fatalf("no volume or e1RM records for assisted work, got %+v %+v", r.BestVolumeKg, r.BestE1RMKg)
+	}
+
+	// Any other kind is unchanged.
+	w := stats.PointFor("weight_reps", day("2026-11-01"), id, []stats.Set{set("30", 8), set("20", 6)})
+	if !w.TopWeightKg.Equal(dec("30")) || w.VolumeKg == nil {
+		t.Fatalf("weight_reps point changed: %+v", w)
+	}
+}
