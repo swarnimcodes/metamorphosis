@@ -7,6 +7,7 @@ import (
 	"github.com/shopspring/decimal"
 
 	"github.com/smarniw/metamorphosis/internal/db"
+	"github.com/smarniw/metamorphosis/internal/domain"
 	"github.com/smarniw/metamorphosis/internal/httpapi/gen"
 	"github.com/smarniw/metamorphosis/internal/workout"
 )
@@ -167,7 +168,17 @@ func (a workoutsAPI) GetLastSession(ctx context.Context, req gen.GetLastSessionR
 }
 
 func (a workoutsAPI) UpdateWorkoutExercise(ctx context.Context, req gen.UpdateWorkoutExerciseRequestObject) (gen.UpdateWorkoutExerciseResponseObject, error) {
-	if err := a.svc.SetExerciseUnit(ctx, userFrom(ctx), req.Id, &req.Body.WeightUnit); err != nil {
+	b := req.Body
+	if b.ExerciseId != nil {
+		if b.TagIds == nil || b.WeightUnit != nil {
+			return nil, domain.Invalid("exercise_id requires tag_ids and cannot be combined with weight_unit")
+		}
+		if err := a.svc.EditExercise(ctx, userFrom(ctx), req.Id, b.ExerciseId, *b.TagIds); err != nil {
+			return nil, err
+		}
+	} else if b.TagIds != nil {
+		return nil, domain.Invalid("tag_ids requires exercise_id")
+	} else if err := a.svc.SetExerciseUnit(ctx, userFrom(ctx), req.Id, b.WeightUnit); err != nil {
 		return nil, err
 	}
 	return gen.UpdateWorkoutExercise204Response{}, nil

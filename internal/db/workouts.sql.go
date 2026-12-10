@@ -13,6 +13,15 @@ import (
 	"github.com/shopspring/decimal"
 )
 
+const clearWorkoutExerciseTags = `-- name: ClearWorkoutExerciseTags :exec
+delete from workout_exercise_tags where workout_exercise_id = $1
+`
+
+func (q *Queries) ClearWorkoutExerciseTags(ctx context.Context, workoutExerciseID uuid.UUID) error {
+	_, err := q.db.Exec(ctx, clearWorkoutExerciseTags, workoutExerciseID)
+	return err
+}
+
 const deleteExerciseSets = `-- name: DeleteExerciseSets :exec
 update sets set deleted_at = now() where workout_exercise_id = $1 and deleted_at is null
 `
@@ -667,6 +676,32 @@ func (q *Queries) LockWorkoutExercise(ctx context.Context, arg LockWorkoutExerci
 	return id, err
 }
 
+const lockWorkoutExerciseForEdit = `-- name: LockWorkoutExerciseForEdit :one
+select effective_kind(we.exercise_id, we.variant_key)::text as kind,
+       exists (select 1 from sets s where s.workout_exercise_id = we.id and s.deleted_at is null) as has_sets
+  from workout_exercises we
+  join workouts w on w.id = we.workout_id
+ where we.id = $1 and w.user_id = $2 and w.deleted_at is null and we.deleted_at is null
+ for update of we
+`
+
+type LockWorkoutExerciseForEditParams struct {
+	ID     uuid.UUID `json:"id"`
+	UserID uuid.UUID `json:"user_id"`
+}
+
+type LockWorkoutExerciseForEditRow struct {
+	Kind    string `json:"kind"`
+	HasSets bool   `json:"has_sets"`
+}
+
+func (q *Queries) LockWorkoutExerciseForEdit(ctx context.Context, arg LockWorkoutExerciseForEditParams) (LockWorkoutExerciseForEditRow, error) {
+	row := q.db.QueryRow(ctx, lockWorkoutExerciseForEdit, arg.ID, arg.UserID)
+	var i LockWorkoutExerciseForEditRow
+	err := row.Scan(&i.Kind, &i.HasSets)
+	return i, err
+}
+
 const nextSetPosition = `-- name: NextSetPosition :one
 select (coalesce(max(position), 0) + 1)::int4 as next_position from sets
  where workout_exercise_id = $1 and deleted_at is null
@@ -707,6 +742,20 @@ func (q *Queries) ResolveWorkoutExercise(ctx context.Context, arg ResolveWorkout
 	var exercise_id uuid.UUID
 	err := row.Scan(&exercise_id)
 	return exercise_id, err
+}
+
+const setWorkoutExerciseIdentity = `-- name: SetWorkoutExerciseIdentity :exec
+update workout_exercises set exercise_id = $1 where id = $2
+`
+
+type SetWorkoutExerciseIdentityParams struct {
+	ExerciseID uuid.UUID `json:"exercise_id"`
+	ID         uuid.UUID `json:"id"`
+}
+
+func (q *Queries) SetWorkoutExerciseIdentity(ctx context.Context, arg SetWorkoutExerciseIdentityParams) error {
+	_, err := q.db.Exec(ctx, setWorkoutExerciseIdentity, arg.ExerciseID, arg.ID)
+	return err
 }
 
 const setWorkoutExerciseUnit = `-- name: SetWorkoutExerciseUnit :execrows
@@ -845,6 +894,17 @@ func (q *Queries) UpdateWorkout(ctx context.Context, arg UpdateWorkoutParams) (u
 	var id uuid.UUID
 	err := row.Scan(&id)
 	return id, err
+}
+
+const workoutExerciseKind = `-- name: WorkoutExerciseKind :one
+select effective_kind(exercise_id, variant_key)::text from workout_exercises where id = $1
+`
+
+func (q *Queries) WorkoutExerciseKind(ctx context.Context, id uuid.UUID) (string, error) {
+	row := q.db.QueryRow(ctx, workoutExerciseKind, id)
+	var column_1 string
+	err := row.Scan(&column_1)
+	return column_1, err
 }
 
 const workoutLastGym = `-- name: WorkoutLastGym :one

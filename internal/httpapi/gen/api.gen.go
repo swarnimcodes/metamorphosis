@@ -1111,8 +1111,14 @@ type WorkoutExerciseCreate struct {
 
 // WorkoutExerciseUpdate defines model for WorkoutExerciseUpdate.
 type WorkoutExerciseUpdate struct {
+	// ExerciseId Replace the exercise on this entry. Requires tag_ids; keeps its position and compatible logged sets.
+	ExerciseId *openapi_types.UUID `json:"exercise_id,omitempty"`
+
+	// TagIds The complete variation tag selection when changing exercise_id; may be empty.
+	TagIds *[]openapi_types.UUID `json:"tag_ids,omitempty"`
+
 	// WeightUnit `metric` or `imperial`.
-	WeightUnit string `json:"weight_unit"`
+	WeightUnit *string `json:"weight_unit,omitempty"`
 }
 
 // WorkoutGymRef The gym a workout was logged at (a soft-deleted gym keeps its name in history).
@@ -1774,7 +1780,7 @@ type ServerInterface interface {
 	// DeleteWorkoutExercise Removes the exercise and its sets.
 	// (DELETE /workout-exercises/{id})
 	DeleteWorkoutExercise(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
-	// UpdateWorkoutExercise Sets the unit this exercise is logged in (display only; sets stay in kg).
+	// UpdateWorkoutExercise Changes a workout entry's exercise and variation, or its display unit.
 	// (PATCH /workout-exercises/{id})
 	UpdateWorkoutExercise(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
 	// AddSet Adds a set at the next position; `completed_at` defaults to now.
@@ -2314,7 +2320,7 @@ func (_ Unimplemented) DeleteWorkoutExercise(w http.ResponseWriter, r *http.Requ
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
-// UpdateWorkoutExercise Sets the unit this exercise is logged in (display only; sets stay in kg).
+// UpdateWorkoutExercise Changes a workout entry's exercise and variation, or its display unit.
 // (PATCH /workout-exercises/{id})
 func (_ Unimplemented) UpdateWorkoutExercise(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
 	w.WriteHeader(http.StatusNotImplemented)
@@ -11243,7 +11249,7 @@ type StrictServerInterface interface {
 	// DeleteWorkoutExercise Removes the exercise and its sets.
 	// (DELETE /workout-exercises/{id})
 	DeleteWorkoutExercise(ctx context.Context, request DeleteWorkoutExerciseRequestObject) (DeleteWorkoutExerciseResponseObject, error)
-	// UpdateWorkoutExercise Sets the unit this exercise is logged in (display only; sets stay in kg).
+	// UpdateWorkoutExercise Changes a workout entry's exercise and variation, or its display unit.
 	// (PATCH /workout-exercises/{id})
 	UpdateWorkoutExercise(ctx context.Context, request UpdateWorkoutExerciseRequestObject) (UpdateWorkoutExerciseResponseObject, error)
 	// AddSet Adds a set at the next position; `completed_at` defaults to now.

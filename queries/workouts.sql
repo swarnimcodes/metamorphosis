@@ -127,6 +127,23 @@ update workout_exercises we set weight_unit = @weight_unit
  where we.id = @id and w.id = we.workout_id and w.user_id = @user_id
    and w.deleted_at is null and we.deleted_at is null;
 
+-- name: LockWorkoutExerciseForEdit :one
+select effective_kind(we.exercise_id, we.variant_key)::text as kind,
+       exists (select 1 from sets s where s.workout_exercise_id = we.id and s.deleted_at is null) as has_sets
+  from workout_exercises we
+  join workouts w on w.id = we.workout_id
+ where we.id = @id and w.user_id = @user_id and w.deleted_at is null and we.deleted_at is null
+ for update of we;
+
+-- name: SetWorkoutExerciseIdentity :exec
+update workout_exercises set exercise_id = @exercise_id where id = @id;
+
+-- name: ClearWorkoutExerciseTags :exec
+delete from workout_exercise_tags where workout_exercise_id = @workout_exercise_id;
+
+-- name: WorkoutExerciseKind :one
+select effective_kind(exercise_id, variant_key)::text from workout_exercises where id = @id;
+
 -- name: DeleteExerciseSets :exec
 update sets set deleted_at = now() where workout_exercise_id = @workout_exercise_id and deleted_at is null;
 

@@ -1070,7 +1070,7 @@ paths:
     patch:
       operationId: updateWorkoutExercise
       tags: [workouts]
-      summary: Sets the unit this exercise is logged in (display only; sets stay in kg).
+      summary: Changes a workout entry's exercise and variation, or its display unit.
       requestBody:
         required: true
         content:
@@ -2143,8 +2143,9 @@ components:
         weight_unit: { type: string, description: "`metric` or `imperial`." }
     WorkoutExerciseUpdate:
       type: object
-      required: [weight_unit]
       properties:
+        exercise_id: { type: string, format: uuid, description: "Replace the exercise on this entry. Requires tag_ids; keeps its position and compatible logged sets." }
+        tag_ids: { type: array, items: { type: string, format: uuid }, description: "The complete variation tag selection when changing exercise_id; may be empty." }
         weight_unit: { type: string, description: "`metric` or `imperial`." }
     WorkoutSetCreate:
       type: object

@@ -48,6 +48,10 @@ type Store interface {
 	InsertWorkoutExerciseTags(ctx context.Context, arg db.InsertWorkoutExerciseTagsParams) error
 	DeleteWorkoutExercise(ctx context.Context, arg db.DeleteWorkoutExerciseParams) (int64, error)
 	SetWorkoutExerciseUnit(ctx context.Context, arg db.SetWorkoutExerciseUnitParams) (int64, error)
+	LockWorkoutExerciseForEdit(ctx context.Context, arg db.LockWorkoutExerciseForEditParams) (db.LockWorkoutExerciseForEditRow, error)
+	SetWorkoutExerciseIdentity(ctx context.Context, arg db.SetWorkoutExerciseIdentityParams) error
+	ClearWorkoutExerciseTags(ctx context.Context, workoutExerciseID uuid.UUID) error
+	WorkoutExerciseKind(ctx context.Context, id uuid.UUID) (string, error)
 	DeleteExerciseSets(ctx context.Context, workoutExerciseID uuid.UUID) error
 	LockWorkoutExercise(ctx context.Context, arg db.LockWorkoutExerciseParams) (uuid.UUID, error)
 	NextSetPosition(ctx context.Context, workoutExerciseID uuid.UUID) (int32, error)
@@ -676,6 +680,44 @@ func (s *Service) SetExerciseUnit(ctx context.Context, user, id uuid.UUID, weigh
 		return domain.NotFound()
 	}
 	return nil
+}
+
+// EditExercise changes the lift and variation on one workout entry without moving it or touching later entries.
+// Logged sets stay with the entry only when the new choice records the same kind of set.
+func (s *Service) EditExercise(ctx context.Context, user, id uuid.UUID, exerciseID *uuid.UUID, tagIDs []uuid.UUID) error {
+	if exerciseID == nil {
+		return domain.Invalid("missing field `exercise_id`")
+	}
+	return s.tx(ctx, func(st Store) error {
+		before, err := st.LockWorkoutExerciseForEdit(ctx, db.LockWorkoutExerciseForEditParams{ID: id, UserID: user})
+		if err != nil {
+			return notFound(err)
+		}
+		canonical, err := st.ResolveWorkoutExercise(ctx, db.ResolveWorkoutExerciseParams{ID: *exerciseID, UserID: user})
+		if errors.Is(err, pgx.ErrNoRows) {
+			return domain.Invalid("unknown exercise")
+		}
+		if err != nil {
+			return err
+		}
+		if err := st.SetWorkoutExerciseIdentity(ctx, db.SetWorkoutExerciseIdentityParams{ID: id, ExerciseID: canonical}); err != nil {
+			return err
+		}
+		if err := st.ClearWorkoutExerciseTags(ctx, id); err != nil {
+			return err
+		}
+		if err := st.InsertWorkoutExerciseTags(ctx, db.InsertWorkoutExerciseTagsParams{WorkoutExerciseID: id, TagIds: tagIDs}); err != nil {
+			return err
+		}
+		kind, err := st.WorkoutExerciseKind(ctx, id)
+		if err != nil {
+			return err
+		}
+		if before.HasSets && before.Kind != kind {
+			return domain.Invalid("remove logged sets before changing to an exercise with a different set type")
+		}
+		return nil
+	})
 }
 
 // RemoveExercise soft-deletes a logged exercise and its sets.

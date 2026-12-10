@@ -30,6 +30,45 @@ func assertSetShape(t *testing.T, s Val) {
 	isTrue(t, "completed_at is always set (defaults to now)", s.Get("completed_at").IsString())
 }
 
+func TestEditWorkoutExerciseKeepsItsPlaceAndSets(t *testing.T) {
+	t.Parallel()
+	u := newUser(t, "editlift")
+	bench := exerciseBySlug(t, u.Token, "bench-press")
+	curl := exerciseBySlug(t, u.Token, "bicep-curl")
+	tricep := exerciseBySlug(t, u.Token, "tricep-extension")
+	leg := exerciseBySlug(t, u.Token, "leg-extension")
+	preacher := tagBySlug(t, u.Token, "preacher")
+	cable := tagBySlug(t, u.Token, "cable")
+	running := exerciseBySlug(t, u.Token, "running")
+	w := created(t, post(t, "/workouts", u.Token, map[string]any{}))
+	path := "/workouts/" + w.Get("id").Str() + "/exercises"
+	created(t, post(t, path, u.Token, map[string]any{"exercise_id": bench}))
+	middle := created(t, post(t, path, u.Token, map[string]any{"exercise_id": curl, "tag_ids": []string{preacher}}))
+	last := created(t, post(t, path, u.Token, map[string]any{"exercise_id": leg}))
+	id := middle.Get("id").Str()
+	set := created(t, post(t, "/workout-exercises/"+id+"/sets", u.Token, map[string]any{"weight_kg": 20, "reps": 10}))
+
+	noContent(t, patch(t, "/workout-exercises/"+id, u.Token, map[string]any{"exercise_id": curl, "tag_ids": []string{cable}}))
+	got := ok(t, get(t, "/workouts/"+w.Get("id").Str(), u.Token)).Get("exercises")
+	arrayLen(t, "exercise count", got, 3)
+	str(t, "edited entry stays in place", got.Idx(1).Get("id"), id)
+	str(t, "variation changed", got.Idx(1).Get("variant_key"), "cable")
+	str(t, "logged set remains", got.Idx(1).Get("sets").Idx(0).Get("id"), set.Get("id").Str())
+	str(t, "later exercise stays in place", got.Idx(2).Get("id"), last.Get("id").Str())
+	noContent(t, patch(t, "/workout-exercises/"+id, u.Token, map[string]any{"exercise_id": tricep, "tag_ids": []string{cable}}))
+	got = ok(t, get(t, "/workouts/"+w.Get("id").Str(), u.Token)).Get("exercises")
+	str(t, "exercise changed without replacing entry", got.Idx(1).Get("id"), id)
+	str(t, "new exercise", got.Idx(1).Get("exercise_id"), tricep)
+	str(t, "set survives compatible exercise change", got.Idx(1).Get("sets").Idx(0).Get("id"), set.Get("id").Str())
+	other := newUser(t, "editother")
+	status(t, patch(t, "/workout-exercises/"+id, other.Token, map[string]any{"exercise_id": curl, "tag_ids": []string{preacher}}), 404)
+	status(t, patch(t, "/workout-exercises/"+id, u.Token, map[string]any{"exercise_id": curl}), 400)
+	status(t, patch(t, "/workout-exercises/"+id, u.Token, map[string]any{"exercise_id": running, "tag_ids": []string{}}), 400)
+	got = ok(t, get(t, "/workouts/"+w.Get("id").Str(), u.Token)).Get("exercises")
+	str(t, "incompatible edit rolls back", got.Idx(1).Get("variant_key"), "cable")
+	str(t, "exercise stays the same", got.Idx(1).Get("exercise_id"), tricep)
+}
+
 func TestWorkoutLoggingFlow(t *testing.T) {
 	t.Parallel()
 	u := newUser(t, "lifter")
