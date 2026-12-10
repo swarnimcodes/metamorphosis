@@ -407,6 +407,17 @@ func TestExercisesCarryTheirCuratedVariations(t *testing.T) {
 	}
 	sameStrings(t, "hammer curl suggests", suggested, []string{"hammer"})
 
+	// Walking Lunge is a curated variation, and searching its name selects the tag.
+	lunge := listFor("lunge", "lunge")
+	isTrue(t, "lunge lists walking", contains(lunge, "walking"))
+	r = search(t, u.Token, "walking%20lunges")
+	str(t, "walking lunges finds", r.Idx(0).Get("slug"), "lunge")
+	suggested = nil
+	for _, id := range r.Idx(0).Get("suggested_tag_ids").Arr() {
+		suggested = append(suggested, slugs[id.Str()])
+	}
+	sameStrings(t, "walking lunges suggests", suggested, []string{"walking"})
+
 	// The new exercises exist with lists of their own.
 	isTrue(t, "bulgarian split squat lists dumbbell", contains(listFor("bulgarian%20split%20squat", "bulgarian-split-squat"), "dumbbell"))
 	isTrue(t, "goblet squat lists kettlebell", contains(listFor("goblet%20squat", "goblet-squat"), "kettlebell"))
