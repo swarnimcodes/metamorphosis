@@ -1109,6 +1109,11 @@ type WorkoutExerciseCreate struct {
 	WeightUnit *string `json:"weight_unit,omitempty"`
 }
 
+// WorkoutExerciseOrder defines model for WorkoutExerciseOrder.
+type WorkoutExerciseOrder struct {
+	ExerciseIds []openapi_types.UUID `json:"exercise_ids"`
+}
+
 // WorkoutExerciseUpdate defines model for WorkoutExerciseUpdate.
 type WorkoutExerciseUpdate struct {
 	// ExerciseId Replace the exercise on this entry. Requires tag_ids; keeps its position and compatible logged sets.
@@ -1454,6 +1459,9 @@ type CreateWorkoutJSONRequestBody = WorkoutCreate
 
 // UpdateWorkoutJSONRequestBody defines body for UpdateWorkout for application/json ContentType.
 type UpdateWorkoutJSONRequestBody = WorkoutUpdate
+
+// SetWorkoutExerciseOrderJSONRequestBody defines body for SetWorkoutExerciseOrder for application/json ContentType.
+type SetWorkoutExerciseOrderJSONRequestBody = WorkoutExerciseOrder
 
 // AddWorkoutExerciseJSONRequestBody defines body for AddWorkoutExercise for application/json ContentType.
 type AddWorkoutExerciseJSONRequestBody = WorkoutExerciseCreate
@@ -1801,6 +1809,9 @@ type ServerInterface interface {
 	// UpdateWorkout Omitted or null fields are left unchanged; a field cannot be cleared.
 	// (PATCH /workouts/{id})
 	UpdateWorkout(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
+	// SetWorkoutExerciseOrder Reorders the workout's current exercises without changing their sets or variations.
+	// (PUT /workouts/{id}/exercise-order)
+	SetWorkoutExerciseOrder(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
 	// AddWorkoutExercise Adds an exercise (with its variation tags) at the next position.
 	// (POST /workouts/{id}/exercises)
 	AddWorkoutExercise(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
@@ -2357,6 +2368,12 @@ func (_ Unimplemented) GetWorkout(w http.ResponseWriter, r *http.Request, id ope
 // UpdateWorkout Omitted or null fields are left unchanged; a field cannot be cleared.
 // (PATCH /workouts/{id})
 func (_ Unimplemented) UpdateWorkout(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// SetWorkoutExerciseOrder Reorders the workout's current exercises without changing their sets or variations.
+// (PUT /workouts/{id}/exercise-order)
+func (_ Unimplemented) SetWorkoutExerciseOrder(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -4835,6 +4852,32 @@ func (siw *ServerInterfaceWrapper) UpdateWorkout(w http.ResponseWriter, r *http.
 	handler.ServeHTTP(w, r)
 }
 
+// SetWorkoutExerciseOrder operation middleware
+func (siw *ServerInterfaceWrapper) SetWorkoutExerciseOrder(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", chi.URLParam(r, "id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.SetWorkoutExerciseOrder(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // AddWorkoutExercise operation middleware
 func (siw *ServerInterfaceWrapper) AddWorkoutExercise(w http.ResponseWriter, r *http.Request) {
 
@@ -5182,6 +5225,9 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 	})
 	r.Group(func(r chi.Router) {
 		r.Post(options.BaseURL+"/workouts/{id}/exercises", wrapper.AddWorkoutExercise)
+	})
+	r.Group(func(r chi.Router) {
+		r.Put(options.BaseURL+"/workouts/{id}/exercise-order", wrapper.SetWorkoutExerciseOrder)
 	})
 	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/exercises/{id}/last", wrapper.GetLastSession)
@@ -10862,6 +10908,85 @@ func (response UpdateWorkout404JSONResponse) VisitUpdateWorkoutResponse(w http.R
 	return err
 }
 
+type SetWorkoutExerciseOrderRequestObject struct {
+	Id   openapi_types.UUID `json:"id"`
+	Body *SetWorkoutExerciseOrderJSONRequestBody
+}
+
+type SetWorkoutExerciseOrderResponseObject interface {
+	VisitSetWorkoutExerciseOrderResponse(w http.ResponseWriter) error
+}
+
+type SetWorkoutExerciseOrder200JSONResponse Workout
+
+func (response SetWorkoutExerciseOrder200JSONResponse) VisitSetWorkoutExerciseOrderResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SetWorkoutExerciseOrder400JSONResponse struct{ BadRequestJSONResponse }
+
+func (response SetWorkoutExerciseOrder400JSONResponse) VisitSetWorkoutExerciseOrderResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SetWorkoutExerciseOrder401JSONResponse struct{ UnauthorizedJSONResponse }
+
+func (response SetWorkoutExerciseOrder401JSONResponse) VisitSetWorkoutExerciseOrderResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SetWorkoutExerciseOrder404JSONResponse struct{ NotFoundJSONResponse }
+
+func (response SetWorkoutExerciseOrder404JSONResponse) VisitSetWorkoutExerciseOrderResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SetWorkoutExerciseOrder409JSONResponse Error
+
+func (response SetWorkoutExerciseOrder409JSONResponse) VisitSetWorkoutExerciseOrderResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type AddWorkoutExerciseRequestObject struct {
 	Id   openapi_types.UUID `json:"id"`
 	Body *AddWorkoutExerciseJSONRequestBody
@@ -11270,6 +11395,9 @@ type StrictServerInterface interface {
 	// UpdateWorkout Omitted or null fields are left unchanged; a field cannot be cleared.
 	// (PATCH /workouts/{id})
 	UpdateWorkout(ctx context.Context, request UpdateWorkoutRequestObject) (UpdateWorkoutResponseObject, error)
+	// SetWorkoutExerciseOrder Reorders the workout's current exercises without changing their sets or variations.
+	// (PUT /workouts/{id}/exercise-order)
+	SetWorkoutExerciseOrder(ctx context.Context, request SetWorkoutExerciseOrderRequestObject) (SetWorkoutExerciseOrderResponseObject, error)
 	// AddWorkoutExercise Adds an exercise (with its variation tags) at the next position.
 	// (POST /workouts/{id}/exercises)
 	AddWorkoutExercise(ctx context.Context, request AddWorkoutExerciseRequestObject) (AddWorkoutExerciseResponseObject, error)
@@ -13903,6 +14031,39 @@ func (sh *strictHandler) UpdateWorkout(w http.ResponseWriter, r *http.Request, i
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(UpdateWorkoutResponseObject); ok {
 		if err := validResponse.VisitUpdateWorkoutResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// SetWorkoutExerciseOrder operation middleware
+func (sh *strictHandler) SetWorkoutExerciseOrder(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
+	var request SetWorkoutExerciseOrderRequestObject
+
+	request.Id = id
+
+	var body SetWorkoutExerciseOrderJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.SetWorkoutExerciseOrder(ctx, request.(SetWorkoutExerciseOrderRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "SetWorkoutExerciseOrder")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(SetWorkoutExerciseOrderResponseObject); ok {
+		if err := validResponse.VisitSetWorkoutExerciseOrderResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

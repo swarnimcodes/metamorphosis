@@ -69,6 +69,39 @@ func TestEditWorkoutExerciseKeepsItsPlaceAndSets(t *testing.T) {
 	str(t, "exercise stays the same", got.Idx(1).Get("exercise_id"), tricep)
 }
 
+func TestReorderWorkoutExercisesKeepsSetsAndRejectsStaleOrders(t *testing.T) {
+	t.Parallel()
+	u := newUser(t, "orderlift")
+	other := newUser(t, "otherorder")
+	bench := exerciseBySlug(t, u.Token, "bench-press")
+	curl := exerciseBySlug(t, u.Token, "bicep-curl")
+	leg := exerciseBySlug(t, u.Token, "leg-extension")
+	w := created(t, post(t, "/workouts", u.Token, map[string]any{}))
+	wid := w.Get("id").Str()
+	path := "/workouts/" + wid + "/exercises"
+	a := created(t, post(t, path, u.Token, map[string]any{"exercise_id": bench})).Get("id").Str()
+	b := created(t, post(t, path, u.Token, map[string]any{"exercise_id": curl})).Get("id").Str()
+	c := created(t, post(t, path, u.Token, map[string]any{"exercise_id": leg})).Get("id").Str()
+	set := created(t, post(t, "/workout-exercises/"+b+"/sets", u.Token, map[string]any{"weight_kg": 12, "reps": 8})).Get("id").Str()
+	orderPath := "/workouts/" + wid + "/exercise-order"
+	request := func(ids ...string) map[string]any { return map[string]any{"exercise_ids": ids} }
+	status(t, put(t, orderPath, other.Token, request(c, b, a)), 404)
+	status(t, put(t, orderPath, u.Token, request(c, c, a)), 409)
+	status(t, put(t, orderPath, u.Token, request(c, b)), 409)
+	got := ok(t, put(t, orderPath, u.Token, request(c, b, a))).Get("exercises")
+	for i, id := range []string{c, b, a} {
+		str(t, "reordered exercise", got.Idx(i).Get("id"), id)
+		num(t, "new position", got.Idx(i).Get("position"), float64(i+1))
+	}
+	str(t, "set stayed with exercise", got.Idx(1).Get("sets").Idx(0).Get("id"), set)
+	str(t, "saved order persists", ok(t, get(t, "/workouts/"+wid, u.Token)).Get("exercises").Idx(0).Get("id"), c)
+	d := created(t, post(t, path, u.Token, map[string]any{"exercise_id": curl})).Get("id").Str()
+	status(t, put(t, orderPath, u.Token, request(a, b, c)), 409)
+	got = ok(t, get(t, "/workouts/"+wid, u.Token)).Get("exercises")
+	str(t, "stale request left saved order intact", got.Idx(0).Get("id"), c)
+	str(t, "new exercise appended", got.Idx(3).Get("id"), d)
+}
+
 func TestWorkoutLoggingFlow(t *testing.T) {
 	t.Parallel()
 	u := newUser(t, "lifter")

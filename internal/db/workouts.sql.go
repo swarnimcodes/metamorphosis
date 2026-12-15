@@ -428,6 +428,31 @@ func (q *Queries) ListPlannedTagIDs(ctx context.Context, programDayID uuid.UUID)
 	return items, nil
 }
 
+const listWorkoutExerciseIDs = `-- name: ListWorkoutExerciseIDs :many
+select id from workout_exercises where workout_id = $1 and deleted_at is null
+ order by position, created_at for update
+`
+
+func (q *Queries) ListWorkoutExerciseIDs(ctx context.Context, workoutID uuid.UUID) ([]uuid.UUID, error) {
+	rows, err := q.db.Query(ctx, listWorkoutExerciseIDs, workoutID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []uuid.UUID
+	for rows.Next() {
+		var id uuid.UUID
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listWorkoutExercises = `-- name: ListWorkoutExercises :many
 select we.id, we.exercise_id, e.name as exercise_name, effective_kind(e.id, we.variant_key) as kind, we.position, we.variant_key, we.superset_group, we.notes, we.weight_unit
   from workout_exercises we
@@ -755,6 +780,22 @@ type SetWorkoutExerciseIdentityParams struct {
 
 func (q *Queries) SetWorkoutExerciseIdentity(ctx context.Context, arg SetWorkoutExerciseIdentityParams) error {
 	_, err := q.db.Exec(ctx, setWorkoutExerciseIdentity, arg.ExerciseID, arg.ID)
+	return err
+}
+
+const setWorkoutExercisePositions = `-- name: SetWorkoutExercisePositions :exec
+update workout_exercises we set position = ordered.position::int4
+  from (select id, ordinality as position from unnest($2::uuid[]) with ordinality as items(id, ordinality)) ordered
+ where we.id = ordered.id and we.workout_id = $1 and we.deleted_at is null
+`
+
+type SetWorkoutExercisePositionsParams struct {
+	WorkoutID uuid.UUID   `json:"workout_id"`
+	Ids       []uuid.UUID `json:"ids"`
+}
+
+func (q *Queries) SetWorkoutExercisePositions(ctx context.Context, arg SetWorkoutExercisePositionsParams) error {
+	_, err := q.db.Exec(ctx, setWorkoutExercisePositions, arg.WorkoutID, arg.Ids)
 	return err
 }
 

@@ -44,6 +44,8 @@ type Store interface {
 	LockWorkout(ctx context.Context, arg db.LockWorkoutParams) (uuid.UUID, error)
 	ResolveWorkoutExercise(ctx context.Context, arg db.ResolveWorkoutExerciseParams) (uuid.UUID, error)
 	NextWorkoutExercisePosition(ctx context.Context, workoutID uuid.UUID) (int32, error)
+	ListWorkoutExerciseIDs(ctx context.Context, workoutID uuid.UUID) ([]uuid.UUID, error)
+	SetWorkoutExercisePositions(ctx context.Context, arg db.SetWorkoutExercisePositionsParams) error
 	InsertWorkoutExercise(ctx context.Context, arg db.InsertWorkoutExerciseParams) (uuid.UUID, error)
 	InsertWorkoutExerciseTags(ctx context.Context, arg db.InsertWorkoutExerciseTagsParams) error
 	DeleteWorkoutExercise(ctx context.Context, arg db.DeleteWorkoutExerciseParams) (int64, error)
@@ -582,6 +584,43 @@ func (s *Service) Remove(ctx context.Context, user, id uuid.UUID) error {
 		return domain.NotFound()
 	}
 	return nil
+}
+
+// SetExerciseOrder changes only positions. The caller must name each current entry exactly once, so a stale
+// screen cannot overwrite a concurrently added or removed exercise.
+func (s *Service) SetExerciseOrder(ctx context.Context, user, workoutID uuid.UUID, ids []uuid.UUID) (Workout, error) {
+	err := s.tx(ctx, func(st Store) error {
+		if _, err := st.LockWorkout(ctx, db.LockWorkoutParams{ID: workoutID, UserID: user}); err != nil {
+			return notFound(err)
+		}
+		current, err := st.ListWorkoutExerciseIDs(ctx, workoutID)
+		if err != nil {
+			return err
+		}
+		stale := domain.Conflict("workout_order_stale", "workout exercises changed; reload and try again")
+		if len(ids) != len(current) {
+			return stale
+		}
+		have := make(map[uuid.UUID]bool, len(current))
+		for _, id := range current {
+			have[id] = true
+		}
+		seen := make(map[uuid.UUID]bool, len(ids))
+		for _, id := range ids {
+			if !have[id] || seen[id] {
+				return stale
+			}
+			seen[id] = true
+		}
+		if len(ids) == 0 {
+			return nil
+		}
+		return st.SetWorkoutExercisePositions(ctx, db.SetWorkoutExercisePositionsParams{WorkoutID: workoutID, Ids: ids})
+	})
+	if err != nil {
+		return Workout{}, err
+	}
+	return load(ctx, s.store, user, workoutID)
 }
 
 // AddExercise appends an exercise to the workout. The workout row is locked so concurrent adds get distinct

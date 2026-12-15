@@ -1045,6 +1045,31 @@ paths:
         "400": { $ref: "#/components/responses/BadRequest" }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "404": { $ref: "#/components/responses/NotFound" }
+  /workouts/{id}/exercise-order:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+    put:
+      operationId: setWorkoutExerciseOrder
+      tags: [workouts]
+      summary: Reorders the workout's current exercises without changing their sets or variations.
+      description: The list must contain every current workout exercise id exactly once. An added or removed exercise makes the list stale and returns 409.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/WorkoutExerciseOrder" }
+      responses:
+        "200":
+          description: The reordered workout.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Workout" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409":
+          description: The exercise list changed since it was loaded.
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
   /exercises/{id}/last:
     parameters:
       - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
@@ -2141,6 +2166,11 @@ components:
         superset_group: { type: integer, format: int32 }
         notes: { type: string }
         weight_unit: { type: string, description: "`metric` or `imperial`." }
+    WorkoutExerciseOrder:
+      type: object
+      required: [exercise_ids]
+      properties:
+        exercise_ids: { type: array, items: { type: string, format: uuid } }
     WorkoutExerciseUpdate:
       type: object
       properties:

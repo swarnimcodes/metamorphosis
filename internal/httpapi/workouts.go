@@ -155,6 +155,14 @@ func (a workoutsAPI) AddWorkoutExercise(ctx context.Context, req gen.AddWorkoutE
 	return gen.AddWorkoutExercise201JSONResponse(workoutExercise(e)), nil
 }
 
+func (a workoutsAPI) SetWorkoutExerciseOrder(ctx context.Context, req gen.SetWorkoutExerciseOrderRequestObject) (gen.SetWorkoutExerciseOrderResponseObject, error) {
+	w, err := a.svc.SetExerciseOrder(ctx, userFrom(ctx), req.Id, req.Body.ExerciseIds)
+	if err != nil {
+		return nil, err
+	}
+	return gen.SetWorkoutExerciseOrder200JSONResponse(workoutFull(w)), nil
+}
+
 func (a workoutsAPI) GetLastSession(ctx context.Context, req gen.GetLastSessionRequestObject) (gen.GetLastSessionResponseObject, error) {
 	variant := ""
 	if req.Params.VariantKey != nil {

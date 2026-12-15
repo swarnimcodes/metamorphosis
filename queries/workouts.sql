@@ -105,6 +105,15 @@ select coalesce(merged_into_id, id)::uuid as exercise_id from exercises
 select (coalesce(max(position), 0) + 1)::int4 as next_position from workout_exercises
  where workout_id = @workout_id and deleted_at is null;
 
+-- name: ListWorkoutExerciseIDs :many
+select id from workout_exercises where workout_id = @workout_id and deleted_at is null
+ order by position, created_at for update;
+
+-- name: SetWorkoutExercisePositions :exec
+update workout_exercises we set position = ordered.position::int4
+  from (select id, ordinality as position from unnest(@ids::uuid[]) with ordinality as items(id, ordinality)) ordered
+ where we.id = ordered.id and we.workout_id = @workout_id and we.deleted_at is null;
+
 -- name: InsertWorkoutExercise :one
 insert into workout_exercises (workout_id, exercise_id, position, superset_group, notes, weight_unit)
 values (@workout_id, @exercise_id, @position, @superset_group, @notes, @weight_unit)
