@@ -55,7 +55,8 @@ func Register(r chi.Router, d Deps) {
 	})
 	r.Group(func(g chi.Router) {
 		// Before routing: auth first, so 401 beats 400 and 404.
-		g.Use(authenticate(d.DB, d.Cfg))
+		// The limit comes first: it needs only the token's signature, so a refused request costs no connection.
+		g.Use(userLimit(d.Cfg), authenticate(d.DB, d.Cfg))
 		gen.HandlerWithOptions(strict, gen.ChiServerOptions{BaseRouter: g, ErrorHandlerFunc: badRequest})
 	})
 }

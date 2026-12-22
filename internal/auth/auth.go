@@ -143,21 +143,27 @@ func RotateSession(ctx context.Context, pool *pgxpool.Pool, cfg *config.Config, 
 	return userID, s, err
 }
 
-// UserID checks the request's bearer token and that the account still exists: a deleted account's tokens
-// stop working at once, not when they expire.
-func UserID(r *http.Request, pool *pgxpool.Pool, cfg *config.Config) (uuid.UUID, error) {
-	header := r.Header.Get("Authorization")
-	token, ok := strings.CutPrefix(header, "Bearer ")
+// Subject is the user a request's bearer token was issued to, from the signature and expiry alone: no database
+// call, so it says nothing about whether the account still exists.
+func Subject(r *http.Request, cfg *config.Config) (uuid.UUID, bool) {
+	token, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
 	if !ok {
-		return uuid.Nil, httpx.Unauthorized()
+		return uuid.Nil, false
 	}
 	c, err := parse(cfg.JWTSecret, token)
 	if err != nil || c["typ"] != accessTyp {
-		return uuid.Nil, httpx.Unauthorized()
+		return uuid.Nil, false
 	}
 	sub, _ := c["sub"].(string)
 	id, err := uuid.Parse(sub)
-	if err != nil {
+	return id, err == nil
+}
+
+// UserID checks the request's bearer token and that the account still exists: a deleted account's tokens
+// stop working at once, not when they expire.
+func UserID(r *http.Request, pool *pgxpool.Pool, cfg *config.Config) (uuid.UUID, error) {
+	id, ok := Subject(r, cfg)
+	if !ok {
 		return uuid.Nil, httpx.Unauthorized()
 	}
 	var exists bool

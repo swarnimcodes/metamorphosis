@@ -23,8 +23,12 @@ type Config struct {
 	// CORSOrigins are the origins allowed to call the API from a browser.
 	CORSOrigins   []string
 	RunMigrations bool
-	// AuthRateLimit is how many requests per minute one client may make to /auth/*; 0 turns the limit off.
-	AuthRateLimit int
+	// Requests per minute before a 429; 0 turns that limit off. The first three count by client address, the last by
+	// signed-in user. AuthRateLimit covers the sign-in and signup routes.
+	AuthRateLimit          int
+	RefreshRateLimit       int
+	UsernameCheckRateLimit int
+	UserRateLimit          int
 	// LogLevel is debug, info, warn or error; at debug the server also logs one line per request (route and status,
 	// never the URL, a body or a token).
 	LogLevel slog.Level
@@ -83,13 +87,24 @@ func FromEnv() (*Config, error) {
 			return nil, fmt.Errorf("LOG_LEVEL must be debug, info, warn or error, got %q", v)
 		}
 	}
-	c.AuthRateLimit = 30
-	if v := os.Getenv("AUTH_RATE_LIMIT_PER_MINUTE"); v != "" {
-		n, err := strconv.Atoi(v)
-		if err != nil || n < 0 {
-			return nil, fmt.Errorf("AUTH_RATE_LIMIT_PER_MINUTE must be 0 or a positive integer, got %q", v)
+	for _, l := range []struct {
+		name     string
+		dst      *int
+		fallback int
+	}{
+		{"AUTH_RATE_LIMIT_PER_MINUTE", &c.AuthRateLimit, 300},
+		{"REFRESH_RATE_LIMIT_PER_MINUTE", &c.RefreshRateLimit, 300},
+		{"USERNAME_CHECK_RATE_LIMIT_PER_MINUTE", &c.UsernameCheckRateLimit, 600},
+		{"USER_RATE_LIMIT_PER_MINUTE", &c.UserRateLimit, 300},
+	} {
+		*l.dst = l.fallback
+		if v := os.Getenv(l.name); v != "" {
+			n, err := strconv.Atoi(v)
+			if err != nil || n < 0 {
+				return nil, fmt.Errorf("%s must be 0 or a positive integer, got %q", l.name, v)
+			}
+			*l.dst = n
 		}
-		c.AuthRateLimit = n
 	}
 	c.LogJSON = os.Getenv("LOG_FORMAT") == "json"
 	if v := os.Getenv("BIND_ADDR"); v != "" {

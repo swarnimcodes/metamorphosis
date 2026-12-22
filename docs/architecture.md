@@ -55,11 +55,14 @@ internal/httpapi/       auth middleware, error rendering, composition (server.go
 
 - **Requests:** a body larger than 1 MiB is refused with 413; a request runs at most 30 s (its context is cancelled after
   that); responses carry `Cache-Control: no-store`; the HTTP server has read, write and idle timeouts.
-- **Rate limits** (per client, in memory, so right for one instance): `/auth/*` 30 requests a minute (the sign-in,
-  signup and refresh routes), `/auth/username-available` four times that because the signup screen asks as the person
-  types. `AUTH_RATE_LIMIT_PER_MINUTE` changes the base, `0` turns it off (the acceptance and compare tools sign in hundreds of
-  times a second from one address). The client address is Cloudflare's `CF-Connecting-IP`, believed only when the
-  connection itself comes from the local proxy (`httpx.ClientIP`): behind Caddy every connection is from 127.0.0.1.
+- **Rate limits** (in memory, so right for one instance), per minute: signed-in routes 300 per user; before sign-in,
+  where there is no user yet, per client address and loose because carriers share addresses: sign-in and signup 300,
+  `/auth/refresh` 300, `/auth/username-available` 600. Each has an env var (see the README), `0` turns it off (the
+  acceptance and compare tools make hundreds of requests a second). The user limit reads the token's signature only, so
+  a refused request costs no database connection. A refusal is a 429 with `Retry-After`, logged at warn once per caller
+  per minute (`rate limited`, with the limit's name). `/health` checks the database at most every 5 s. The client address
+  is Cloudflare's `CF-Connecting-IP`, believed only when the connection itself comes from the local proxy
+  (`httpx.ClientIP`): behind Caddy every connection is from 127.0.0.1.
 - **Database:** a pool of at most 10 connections, recycled hourly and health-checked every minute.
 - **Lists:** `GET /workouts` pages with `limit` and `before`; `/gyms` and `/exercises` take a clamped `limit`;
   `/body-weights` returns the newest 5000; `/stats/exercises` is bounded by the exercises a user has logged. None of these

@@ -1,11 +1,16 @@
 package httpapi_test
 
 import (
+	"bytes"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
 
+	"github.com/google/uuid"
+
+	"github.com/smarniw/metamorphosis/internal/auth"
 	"github.com/smarniw/metamorphosis/internal/httpapi"
 	"github.com/smarniw/metamorphosis/internal/testutil"
 )
@@ -13,7 +18,7 @@ import (
 func hardenedHandler(t *testing.T, authLimit int) http.Handler {
 	t.Helper()
 	cfg := testConfig()
-	cfg.AuthRateLimit = authLimit
+	cfg.AuthRateLimit, cfg.RefreshRateLimit, cfg.UsernameCheckRateLimit = authLimit, authLimit, authLimit*4
 	return httpapi.NewHandler(httpapi.Deps{DB: testutil.NewDB(t), Cfg: cfg, Google: verifier()})
 }
 
@@ -92,5 +97,66 @@ func TestAHugeRequestBodyIsRefusedAndResponsesAreNotCacheable(t *testing.T) {
 	}
 	if rec := fromClient(h, http.MethodGet, "/health", "203.0.113.1", ""); rec.Header().Get("Cache-Control") != "no-store" {
 		t.Error("even /health must say no-store")
+	}
+}
+
+func TestSignInAndRefreshHaveSeparateBudgets(t *testing.T) {
+	h := hardenedHandler(t, 1)
+	const ip = "203.0.113.9"
+	fromClient(h, http.MethodPost, "/auth/refresh", ip, `{"refresh_token":"nope"}`)
+	if rec := fromClient(h, http.MethodPost, "/auth/refresh", ip, `{"refresh_token":"nope"}`); rec.Code != http.StatusTooManyRequests {
+		t.Fatalf("2nd refresh: got %d, want 429", rec.Code)
+	}
+	if rec := fromClient(h, http.MethodPost, "/auth/google", ip, `{}`); rec.Code == http.StatusTooManyRequests {
+		t.Error("refreshing used up the sign-in budget")
+	}
+}
+
+func TestSignedInRequestsAreLimitedPerUser(t *testing.T) {
+	cfg := testConfig()
+	cfg.UserRateLimit = 3
+	pool := testutil.NewDB(t)
+	h := httpapi.NewHandler(httpapi.Deps{DB: pool, Cfg: cfg, Google: verifier()})
+	as := func(id uuid.UUID, path, ip string) *httptest.ResponseRecorder {
+		t.Helper()
+		token, err := auth.IssueAccessToken(cfg, id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		req := httptest.NewRequest(http.MethodGet, path, nil)
+		req.RemoteAddr = "127.0.0.1:40000"
+		req.Header.Set("CF-Connecting-IP", ip)
+		req.Header.Set("Authorization", "Bearer "+token)
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		return rec
+	}
+
+	var logs bytes.Buffer
+	before := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&logs, nil)))
+	t.Cleanup(func() { slog.SetDefault(before) })
+
+	// These accounts do not exist, so a request that gets as far as the database is a 401.
+	alice, bob := uuid.New(), uuid.New()
+	for i, path := range []string{"/me", "/workouts", "/friends"} {
+		if rec := as(alice, path, "203.0.113.1"); rec.Code != http.StatusUnauthorized {
+			t.Fatalf("request %d: got %d, want 401", i+1, rec.Code)
+		}
+	}
+	if rec := as(bob, "/me", "203.0.113.1"); rec.Code != http.StatusUnauthorized {
+		t.Errorf("another user on the same address was limited: got %d", rec.Code)
+	}
+	// With the database gone, only a request refused before reaching it can still be a 429.
+	pool.Close()
+	for i := 0; i < 5; i++ {
+		rec := as(alice, "/me", "203.0.113.2")
+		if rec.Code != http.StatusTooManyRequests || !strings.Contains(rec.Body.String(), `"code":"rate_limited"`) {
+			t.Fatalf("over the limit, from a new address: got %d %q, want a 429", rec.Code, rec.Body.String())
+		}
+	}
+	out := logs.String()
+	if strings.Count(out, `msg="rate limited"`) != 1 || !strings.Contains(out, "limit=user") || !strings.Contains(out, "key="+alice.String()) {
+		t.Errorf("want one log line naming the limit and the user, got:\n%s", out)
 	}
 }

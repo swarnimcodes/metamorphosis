@@ -1,14 +1,17 @@
 package httpapi
 
 import (
+	"context"
 	"net/http"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/go-chi/chi/v5"
 	chimw "github.com/go-chi/chi/v5/middleware"
 
+	"github.com/smarniw/metamorphosis/internal/auth"
 	"github.com/smarniw/metamorphosis/internal/config"
 	"github.com/smarniw/metamorphosis/internal/httpx"
 )
@@ -17,19 +20,73 @@ import (
 // database call cannot hold a connection forever.
 const requestTimeout = 30 * time.Second
 
-const usernameCheck = "/auth/username-available"
+const (
+	usernameCheck = "/auth/username-available"
+	refreshPath   = "/auth/refresh"
+)
 
-// authLimit throttles sign-in, signup and refresh: they are what a password-guessing or token-guessing script hits.
-func authLimit(perMinute int) func(http.Handler) http.Handler {
-	return httpx.RateLimit(perMinute, func(r *http.Request) bool {
-		return strings.HasPrefix(r.URL.Path, "/auth/") && r.URL.Path != usernameCheck
+// Before sign-in there is no user to count by, so these count by client address. The limits are loose because
+// mobile carriers put many people behind one address.
+func byAddress(match func(path string) bool) func(*http.Request) (string, bool) {
+	return func(r *http.Request) (string, bool) {
+		if !match(r.URL.Path) {
+			return "", false
+		}
+		return httpx.ClientIP(r), true
+	}
+}
+
+func publicLimits(cfg *config.Config) []func(http.Handler) http.Handler {
+	return []func(http.Handler) http.Handler{
+		httpx.RateLimit("auth", cfg.AuthRateLimit, byAddress(func(p string) bool {
+			return strings.HasPrefix(p, "/auth/") && p != usernameCheck && p != refreshPath
+		})),
+		// Its own budget: everyone with the app open refreshes hourly, and that must not use up sign-ins.
+		httpx.RateLimit("refresh", cfg.RefreshRateLimit, byAddress(func(p string) bool { return p == refreshPath })),
+		httpx.RateLimit("username_check", cfg.UsernameCheckRateLimit, byAddress(func(p string) bool { return p == usernameCheck })),
+	}
+}
+
+// userLimit counts a signed-in person's requests by user, wherever they come from. A request without a valid token
+// is left for authenticate to refuse.
+func userLimit(cfg *config.Config) func(http.Handler) http.Handler {
+	return httpx.RateLimit("user", cfg.UserRateLimit, func(r *http.Request) (string, bool) {
+		if publicRoutes[r.Method+" "+r.URL.Path] {
+			return "", false
+		}
+		id, ok := auth.Subject(r, cfg)
+		return id.String(), ok
 	})
 }
 
-// usernameCheckLimit is looser: the signup screen asks as the person types (debounced), and a hesitant user
-// should not be locked out of choosing a name.
-func usernameCheckLimit(perMinute int) func(http.Handler) http.Handler {
-	return httpx.RateLimit(perMinute*4, func(r *http.Request) bool { return r.URL.Path == usernameCheck })
+// healthTTL is how long one database check answers for /health, so calling it in a loop costs nothing.
+const healthTTL = 5 * time.Second
+
+func health(d Deps) httpx.HandlerFunc {
+	var (
+		mu      sync.Mutex
+		okUntil time.Time
+	)
+	check := func(ctx context.Context) error {
+		mu.Lock()
+		defer mu.Unlock()
+		if time.Now().Before(okUntil) {
+			return nil
+		}
+		var one int
+		if err := d.DB.QueryRow(ctx, "select 1").Scan(&one); err != nil {
+			return httpx.FromDB(err)
+		}
+		okUntil = time.Now().Add(healthTTL)
+		return nil
+	}
+	return func(w http.ResponseWriter, r *http.Request) error {
+		if err := check(r.Context()); err != nil {
+			return err
+		}
+		httpx.WriteJSON(w, http.StatusOK, map[string]string{"status": "ok"})
+		return nil
+	}
 }
 
 // maxBodyBytes is the largest request body accepted. The biggest real one is a few hundred bytes.
@@ -39,16 +96,10 @@ const maxBodyBytes = 1 << 20
 func NewHandler(d Deps) http.Handler {
 	r := chi.NewRouter()
 	r.Use(chimw.RequestID, httpx.RequestIDHeader, httpx.AccessLog, httpx.Recoverer, chimw.Timeout(requestTimeout),
-		httpx.NoStore, httpx.MaxBody(maxBodyBytes), authLimit(d.Cfg.AuthRateLimit), usernameCheckLimit(d.Cfg.AuthRateLimit))
+		httpx.NoStore, httpx.MaxBody(maxBodyBytes))
+	r.Use(publicLimits(d.Cfg)...)
 	r.NotFound(httpx.NotFoundHandler)
-	r.MethodFunc(http.MethodGet, "/health", httpx.Handle(func(w http.ResponseWriter, r *http.Request) error {
-		var one int
-		if err := d.DB.QueryRow(r.Context(), "select 1").Scan(&one); err != nil {
-			return httpx.FromDB(err)
-		}
-		httpx.WriteJSON(w, http.StatusOK, map[string]string{"status": "ok"})
-		return nil
-	}))
+	r.MethodFunc(http.MethodGet, "/health", httpx.Handle(health(d)))
 	Register(r, d)
 	return cors(d.Cfg, r)
 }

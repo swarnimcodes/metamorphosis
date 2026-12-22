@@ -22,7 +22,10 @@ go run ./cmd/api
 | `BIND_ADDR` | default `127.0.0.1:3000` |
 | `ACCESS_TOKEN_TTL_SECS` | default `3600` |
 | `DEV_LOGIN` | `true` mounts `POST /auth/dev-login`; never on a server |
-| `AUTH_RATE_LIMIT_PER_MINUTE` | requests per minute one client may make to `/auth/*` (default `30`, `0` = off) |
+| `AUTH_RATE_LIMIT_PER_MINUTE` | requests per minute one IP may make to the sign-in and signup routes (default `300`, `0` = off) |
+| `REFRESH_RATE_LIMIT_PER_MINUTE` | requests per minute one IP may make to `/auth/refresh` (default `300`, `0` = off) |
+| `USERNAME_CHECK_RATE_LIMIT_PER_MINUTE` | requests per minute one IP may make to `/auth/username-available` (default `600`, `0` = off) |
+| `USER_RATE_LIMIT_PER_MINUTE` | requests per minute one signed-in user may make to everything else (default `300`, `0` = off) |
 | `LOG_LEVEL` | `debug`, `info` (default), `warn`, `error`. At `debug` each request logs its route and status, never the URL, a body or a token |
 | `LOG_FORMAT` | `json` for JSON logs; text by default |
 
