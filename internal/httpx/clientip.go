@@ -33,3 +33,19 @@ func ClientIP(r *http.Request) string {
 	}
 	return remote
 }
+
+// ClientNetwork is what a rate limit counts a client by: the address for IPv4, and the whole /64 for IPv6. A home or
+// mobile connection is handed a /64, so counting single IPv6 addresses would let one device dodge a limit by
+// switching address, which its privacy extensions do by design.
+func ClientNetwork(r *http.Request) string {
+	ip := ClientIP(r)
+	addr, err := netip.ParseAddr(ip)
+	if err != nil {
+		return ip
+	}
+	addr = addr.Unmap()
+	if addr.Is4() {
+		return addr.String()
+	}
+	return netip.PrefixFrom(addr, 64).Masked().String()
+}

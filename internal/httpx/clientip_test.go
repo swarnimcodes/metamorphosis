@@ -33,3 +33,20 @@ func TestClientIPBelievesProxyHeadersOnlyFromTheLocalMachine(t *testing.T) {
 		}
 	}
 }
+
+func TestClientNetworkCountsAnIPv6ClientByItsWhole64(t *testing.T) {
+	for _, c := range []struct{ name, header, want string }{
+		{"IPv4 stays one address", "203.0.113.7", "203.0.113.7"},
+		{"an IPv6 address becomes its /64", "2001:db8:1:2:aaaa:bbbb:cccc:dddd", "2001:db8:1:2::/64"},
+		{"a second address in the same /64 is the same client", "2001:db8:1:2:1111:2222:3333:4444", "2001:db8:1:2::/64"},
+		{"another /64 is another client", "2001:db8:1:3::1", "2001:db8:1:3::/64"},
+		{"an IPv4-mapped address is IPv4", "::ffff:203.0.113.7", "203.0.113.7"},
+	} {
+		r := httptest.NewRequest(http.MethodGet, "/", nil)
+		r.RemoteAddr = "127.0.0.1:5000"
+		r.Header.Set("CF-Connecting-IP", c.header)
+		if got := httpx.ClientNetwork(r); got != c.want {
+			t.Errorf("%s: got %q, want %q", c.name, got, c.want)
+		}
+	}
+}

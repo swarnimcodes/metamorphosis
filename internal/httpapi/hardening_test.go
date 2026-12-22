@@ -167,3 +167,18 @@ func TestHealthSaysWhichVersionIsRunning(t *testing.T) {
 		t.Errorf("/health: got %d %q, want 200 containing %s", rec.Code, rec.Body.String(), want)
 	}
 }
+
+func TestOneIPv6NetworkSharesABudgetAcrossItsAddresses(t *testing.T) {
+	h := hardenedHandler(t, 2)
+	refresh := func(ip string) int {
+		return fromClient(h, http.MethodPost, "/auth/refresh", ip, `{"refresh_token":"nope"}`).Code
+	}
+	refresh("2001:db8:7:7::1")
+	refresh("2001:db8:7:7:aaaa::2")
+	if code := refresh("2001:db8:7:7:bbbb::3"); code != http.StatusTooManyRequests {
+		t.Errorf("3rd address of one /64: got %d, want 429", code)
+	}
+	if code := refresh("2001:db8:7:8::1"); code != http.StatusUnauthorized {
+		t.Errorf("a different /64 was limited too: got %d", code)
+	}
+}

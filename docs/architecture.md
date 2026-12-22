@@ -56,7 +56,7 @@ internal/httpapi/       auth middleware, error rendering, composition (server.go
 - **Requests:** a body larger than 1 MiB is refused with 413; a request runs at most 30 s (its context is cancelled after
   that); responses carry `Cache-Control: no-store`; the HTTP server has read, write and idle timeouts.
 - **Rate limits** (in memory, so right for one instance), per minute: signed-in routes 300 per user; before sign-in,
-  where there is no user yet, per client address and loose because carriers share addresses: sign-in and signup 300,
+  where there is no user yet, per client address (an IPv6 client counts as its whole /64) and loose because carriers share addresses: sign-in and signup 300,
   `/auth/refresh` 300, `/auth/username-available` 600. Each has an env var (see the README), `0` turns it off (the
   acceptance and compare tools make hundreds of requests a second). The user limit reads the token's signature only, so
   a refused request costs no database connection. A refusal is a 429 with `Retry-After`, logged at warn once per caller

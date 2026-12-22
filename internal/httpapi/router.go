@@ -32,7 +32,7 @@ func byAddress(match func(path string) bool) func(*http.Request) (string, bool) 
 		if !match(r.URL.Path) {
 			return "", false
 		}
-		return httpx.ClientIP(r), true
+		return httpx.ClientNetwork(r), true
 	}
 }
 
