@@ -63,6 +63,7 @@ func userLimit(cfg *config.Config) func(http.Handler) http.Handler {
 const healthTTL = 5 * time.Second
 
 func health(d Deps) httpx.HandlerFunc {
+	version := Version()
 	var (
 		mu      sync.Mutex
 		okUntil time.Time
@@ -84,7 +85,7 @@ func health(d Deps) httpx.HandlerFunc {
 		if err := check(r.Context()); err != nil {
 			return err
 		}
-		httpx.WriteJSON(w, http.StatusOK, map[string]string{"status": "ok"})
+		httpx.WriteJSON(w, http.StatusOK, map[string]string{"status": "ok", "version": version})
 		return nil
 	}
 }

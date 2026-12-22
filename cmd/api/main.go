@@ -84,7 +84,7 @@ func run() error {
 		ReadTimeout: 30 * time.Second, WriteTimeout: 60 * time.Second, IdleTimeout: 2 * time.Minute}
 	errc := make(chan error, 1)
 	go func() { errc <- httpSrv.ListenAndServe() }()
-	slog.Info("listening", "addr", cfg.BindAddr)
+	slog.Info("listening", "addr", cfg.BindAddr, "version", httpapi.Version())
 
 	select {
 	case err := <-errc:

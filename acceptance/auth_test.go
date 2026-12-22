@@ -9,8 +9,9 @@ import (
 func TestHealthReportsOk(t *testing.T) {
 	t.Parallel()
 	r := ok(t, get(t, "/health", ""))
-	eq(t, "body keys", r.JSON.Len(), 1)
+	eq(t, "body keys", r.JSON.Len(), 2)
 	str(t, "status", r.Get("status"), "ok")
+	isTrue(t, "version is a non-empty string", r.Get("version").IsString() && r.Get("version").Str() != "")
 }
 
 func TestDevLoginResponseShape(t *testing.T) {

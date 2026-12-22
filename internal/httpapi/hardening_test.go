@@ -160,3 +160,10 @@ func TestSignedInRequestsAreLimitedPerUser(t *testing.T) {
 		t.Errorf("want one log line naming the limit and the user, got:\n%s", out)
 	}
 }
+
+func TestHealthSaysWhichVersionIsRunning(t *testing.T) {
+	rec := fromClient(hardenedHandler(t, 0), http.MethodGet, "/health", "203.0.113.1", "")
+	if want := `"version":"` + httpapi.Version() + `"`; rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), want) {
+		t.Errorf("/health: got %d %q, want 200 containing %s", rec.Code, rec.Body.String(), want)
+	}
+}

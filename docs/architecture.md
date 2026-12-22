@@ -68,4 +68,5 @@ internal/httpapi/       auth middleware, error rendering, composition (server.go
   `/body-weights` returns the newest 5000; `/stats/exercises` is bounded by the exercises a user has logged. None of these
   is unbounded.
 - **`/health`** checks the database on purpose: the deploy script rolls back when it fails, so a database problem must show
-  there. There is no separate liveness probe because nothing else asks for one.
+  there. There is no separate liveness probe because nothing else asks for one. Its body carries `version`, the git commit
+  the binary was built from (what `deploy/api-ref` pins; `+dirty` after a local build with uncommitted changes).
